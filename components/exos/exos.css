@@ -253,3 +253,19 @@
 .exos .x-hit:hover, .exos .x-hit:focus-visible { box-shadow: 0 0 0 1.5px var(--x-accent); }
 .exos .x-hit-t { display: flex; align-items: center; gap: 8px; font: 700 13.5px sans-serif; font-family: inherit; overflow-wrap: anywhere; }
 .exos .x-hit-m { color: var(--x-muted); font-size: 12px; overflow-wrap: anywhere; }
+
+/* 300 entrées × leurs cases sur un gros chapitre : on ne dessine que celles
+   proches de l'écran (mesuré : ≈ 1 s de rendu au chargement de Réduction). */
+.exos .x-ex { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+.exos .x-ex.focus { content-visibility: visible; }
+
+/* Téléphone : une tuile de chapitre par ligne faisait une page de 21 000 px.
+   Deux colonnes compactes ; le détail par source reste dans le chapitre. */
+@media (max-width: 600px) {
+  .exos .x-chaps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .exos .x-chap { padding: 10px 11px 11px; border-radius: 14px; }
+  .exos .x-chap h4 { font-size: 13.5px; }
+  .exos .x-chap-num { margin-top: 6px; }
+  .exos .x-chap-num b { font-size: 18px; }
+  .exos .x-chap .x-schips { display: none; }
+}

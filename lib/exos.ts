@@ -61,8 +61,15 @@ export interface ExoEntry {
   createdAt: string;
 }
 
-export const EXOS_PER_CHAPTER_MAX = 400;
-export const QUESTIONS_MAX = 40;
+/**
+ * Plafonds de lecture : au-delà, les entrées étaient JETÉES sans prévenir à
+ * la normalisation. 400 par chapitre suffisait au départ ; avec tout BEOS
+ * rangé, un gros chapitre (Réduction : 298 avant BEOS) le dépasse. Le
+ * stockage étant compressé (lib/storage.ts), la marge est large.
+ * Une épreuve écrite peut compter plus de 40 questions (physique : 50 à 70).
+ */
+export const EXOS_PER_CHAPTER_MAX = 2000;
+export const QUESTIONS_MAX = 120;
 
 /* ── Lecture tolérante ──────────────────────────────────────────── */
 

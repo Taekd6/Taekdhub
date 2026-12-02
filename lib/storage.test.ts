@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STORAGE_KEYS, buildBackupPayload, lastStorageWriteFailure, localData, onLocalWrite, writeRawSilently, normalizeCheckin, normalizeErrorEntry, normalizeGrade, normalizePreferences, normalizeSession, normalizeWorkItem, purgeRetiredBankData, restoreBackup, validateBackupPayload } from "@/lib/storage";
+import { PACKED_PREFIX, STORAGE_KEYS, packStored, readFlag, repackStoredKeys, unpackStored, buildBackupPayload, lastStorageWriteFailure, localData, onLocalWrite, writeRawSilently, normalizeCheckin, normalizeErrorEntry, normalizeGrade, normalizePreferences, normalizeSession, normalizeWorkItem, purgeRetiredBankData, restoreBackup, validateBackupPayload } from "@/lib/storage";
 import { createSheet, EMPTY_DRAFT } from "@/lib/exercise-sheets";
 import { DEFAULT_PALETTE, PALETTE_IDS } from "@/lib/theme";
 import type { AttemptResult, WorkSession } from "@/lib/supabase/types";
@@ -1339,5 +1339,64 @@ describe("tentatives d'exercice et relevés Anki — sauvegarde", () => {
     expect(prefs.retryDelaysDays).toEqual([3, 7]);
     expect(normalizePreferences({ retryDelaysDays: [7, 3] }).retryDelaysDays).toEqual([2, 5, 12]);
     expect(normalizePreferences({ retryDelaysDays: [0] }).retryDelaysDays).toEqual([2, 5, 12]);
+  });
+});
+
+describe("catalogue d'exos compressé — le quota de l'iPad n'est plus atteint", () => {
+  const notes = [{ id: "m2-reduction", cours: null, methodes: [], updatedAt: "2026-11-24T10:00:00.000Z", exos: Array.from({ length: 300 }, (_, i) => ({ id: `beos-${i}`, source: "beos", titre: `CCINP · MP 2024 · Réduction ${i}`, url: `https://beos.prepas.org/sujet.php?id=${i}`, questions: [], createdAt: "2026-11-21T10:38:50.780Z" })) }];
+
+  it("s'écrit compressé, bien plus petit, et se relit à l'identique", () => {
+    const { raw, read } = withWritableStorage({}, () => {
+      expect(localData.saveChapterNotes(notes as never)).toBe(true);
+      return { raw: writeStore[STORAGE_KEYS.chapterNotes], read: localData.chapterNotes() };
+    });
+    expect(raw.startsWith(PACKED_PREFIX)).toBe(true);
+    expect(raw.length).toBeLessThan(JSON.stringify(notes).length / 4);
+    expect(read).toHaveLength(1);
+    expect(read[0].exos).toHaveLength(300);
+    expect(read[0].exos?.[299].titre).toBe("CCINP · MP 2024 · Réduction 299");
+  });
+
+  it("une valeur encore en clair (ancienne version) se lit telle quelle", () => {
+    const read = withWritableStorage({ [STORAGE_KEYS.chapterNotes]: JSON.stringify(notes) }, () => localData.chapterNotes());
+    expect(read[0].exos).toHaveLength(300);
+  });
+
+  it("la synchronisation voit du JSON en clair, jamais la forme compressée", () => {
+    const seen = withWritableStorage({}, () => {
+      writeRawSilently(STORAGE_KEYS.chapterNotes, JSON.stringify(notes));
+      return readFlag(STORAGE_KEYS.chapterNotes);
+    });
+    expect(seen && JSON.parse(seen)).toEqual(notes);
+  });
+
+  it("recompresse au démarrage une valeur en clair, sans la marquer « à envoyer »", () => {
+    const seen: string[] = [];
+    const stop = onLocalWrite((key) => seen.push(key));
+    const raw = withWritableStorage({ [STORAGE_KEYS.chapterNotes]: JSON.stringify(notes) }, () => {
+      repackStoredKeys();
+      return writeStore[STORAGE_KEYS.chapterNotes];
+    });
+    stop();
+    expect(raw.startsWith(PACKED_PREFIX)).toBe(true);
+    expect(seen).toEqual([]);
+  });
+
+  it("même texte stocké → même tableau (les écrans ne recalculent pas)", () => {
+    const [a, b] = withWritableStorage({}, () => {
+      localData.saveChapterNotes(notes as never);
+      return [localData.chapterNotes(), localData.chapterNotes()];
+    });
+    expect(a).toBe(b);
+  });
+
+  it("les autres collections restent en clair", () => {
+    const raw = withWritableStorage({}, () => {
+      localData.saveGrades([]);
+      return writeStore[STORAGE_KEYS.grades];
+    });
+    expect(raw).toBe("[]");
+    expect(unpackStored("[]")).toBe("[]");
+    expect(packStored(STORAGE_KEYS.grades, "[1]")).toBe("[1]");
   });
 });

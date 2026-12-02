@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { type ChapterMemory } from "@/lib/storage"; // mémoire des chapitres (FSRS)
-import { lastStorageWriteFailure, localData, normalizePreferences, purgeRetiredBankData, type NextMoveRecord, type DayPlanRecord, type ErrorEntry, type Grade, type Preferences, type ReviewItem, type WeekSnapshot, type WorkItem, type DailyCheckin } from "@/lib/storage";
+import { lastStorageWriteFailure, localData, normalizePreferences, purgeRetiredBankData, repackStoredKeys, type NextMoveRecord, type DayPlanRecord, type ErrorEntry, type Grade, type Preferences, type ReviewItem, type WeekSnapshot, type WorkItem, type DailyCheckin } from "@/lib/storage";
 import { buildWeeklyPlan } from "@/lib/planning";
 import { dayKey } from "@/lib/study";
 import { captureWeekSnapshot, findMissingSnapshotWeekStart } from "@/lib/week-snapshot";
@@ -209,10 +209,37 @@ function reload(): void {
   // lib/storage.ts#purgeRetiredBankData.
   if (!purged) {
     purgeRetiredBankData();
+    // Catalogue d'exos encore en clair : compressé une fois (voir lib/storage.ts, « CLÉS COMPRESSÉES »).
+    repackStoredKeys();
     purged = true;
   }
-  snapshot = { ...readAll(), ready: true, writeFailedAt: failure() };
+  const fresh = readAll();
+  if (snapshot) {
+    const previous = snapshot;
+    const kept = fresh as Record<string, unknown>;
+    for (const key of Object.keys(fresh)) kept[key] = sameValue(previous[key as keyof DataState], kept[key]);
+  }
+  snapshot = { ...fresh, ready: true, writeFailedAt: failure() };
   emit();
+}
+
+/**
+ * Garde l'ancienne référence d'une collection inchangée. `reload()` relit
+ * TOUT à chaque synchronisation (toutes les 2 min, au retour sur l'onglet) :
+ * sans cela, chaque collection recevait un nouveau tableau identique et
+ * tous les `useMemo` des écrans (planning, Exos, statistiques) se
+ * recalculaient pour rien — la latence ressentie après chaque synchro.
+ * Le catalogue d'exos est déjà mémorisé par lib/storage.ts (même texte →
+ * même tableau) : l'égalité de référence suffit, sans le resérialiser.
+ */
+function sameValue<T>(previous: T, next: T): T {
+  if (previous === next) return previous;
+  if (typeof previous !== "object" || previous === null || typeof next !== "object" || next === null) return next;
+  try {
+    return JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
+  } catch {
+    return next;
+  }
 }
 
 /** Remplace une partie de l'instantané (après une écriture) et prévient tous les appelants. */

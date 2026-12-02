@@ -177,7 +177,9 @@ export function ExosChapter({ chapter, embedded = false }: { chapter: ProgrammeC
       ) : (
         <div className={`x-srcs ${sources.length >= 3 ? "three" : sources.length === 2 ? "two" : ""}`}>
           {sources.map((source) => {
+            // Annales et oraux : le plus récent d'abord (l'ordre d'insertion, lui, ne dit rien) ; manuels et TD gardent leur numérotation.
             const list = entries.filter((entry) => entry.source === source && visible(entry));
+            if (source === "annale" || source === "beos") list.sort((a, b) => (b.annee ?? 0) - (a.annee ?? 0) || a.titre.localeCompare(b.titre, "fr"));
             if (filter !== "tout" && filter !== "revoir" && filter !== source) return null;
             return (
               <section key={source} className="x-card x-src" aria-label={SOURCE_TITLE[source]}>

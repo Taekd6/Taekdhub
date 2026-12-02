@@ -29,6 +29,9 @@ importers:
       lucide-react:
         specifier: ^0.468.0
         version: 0.468.0(react@19.2.8)
+      lz-string:
+        specifier: 1.5.0
+        version: 1.5.0
       mcp-handler:
         specifier: ^2.2.0
         version: 2.2.0(@modelcontextprotocol/server@2.1.0)(next@15.5.23(react-dom@19.2.8(react@19.2.8))(react@19.2.8))

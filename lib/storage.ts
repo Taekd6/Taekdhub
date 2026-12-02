@@ -1,3 +1,4 @@
+import { compressToUTF16, decompressFromUTF16 } from "lz-string";
 import { subjects } from "@/lib/study";
 import { PROGRAMME_BY_ID } from "@/lib/programme-data";
 import { normalizeAttempts, type ExerciseAttempt } from "@/lib/attempts";
@@ -1644,7 +1645,7 @@ function normalizeMarginPercent(raw: unknown): number {
  */
 function readList(key: string): unknown[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+    const parsed = JSON.parse(getStored(key) || "[]");
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
@@ -1654,10 +1655,107 @@ function readList(key: string): unknown[] {
 /** Pendant de `readList` pour un objet unique (préférences) — voir sa documentation. */
 function readRecord(key: string): unknown {
   try {
-    return JSON.parse(localStorage.getItem(key) || "{}");
+    return JSON.parse(getStored(key) || "{}");
   } catch {
     return {};
   }
+}
+
+/**
+ * Le catalogue d'exos décodé, mémorisé par texte stocké : `reload()`
+ * (hooks/use-prepahub-data.ts) relit tout à chaque synchronisation et à
+ * chaque événement `storage`, et ré-analyser 2,3 Mo + normaliser ≈ 6 000
+ * entrées à chaque fois figeait l'écran. Même texte → même tableau : les
+ * `useMemo` des écrans Exos ne se recalculent pas non plus.
+ * Le tableau rendu est partagé : ne jamais le modifier en place (aucun
+ * appelant ne le fait, les écritures passent par `setChapterExos`).
+ */
+let chapterNotesMemo: { text: string | null; value: ChapterNotes[] } | null = null;
+function readChapterNotes(): ChapterNotes[] {
+  let text: string | null;
+  try {
+    text = getStored(chapterNotesKey);
+  } catch {
+    return [];
+  }
+  if (chapterNotesMemo && chapterNotesMemo.text === text) return chapterNotesMemo.value;
+  let parsed: unknown = [];
+  try {
+    parsed = JSON.parse(text || "[]");
+  } catch {
+    parsed = [];
+  }
+  const value = normalizeChapterNotes(Array.isArray(parsed) ? parsed : []);
+  chapterNotesMemo = { text, value };
+  return value;
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   CLÉS COMPRESSÉES — le catalogue d'exos ne tient plus en clair
+   ══════════════════════════════════════════════════════════════════
+
+   Le catalogue (`chapterNotes.exos`) a atteint 2,34 millions de caractères
+   (≈ 6 000 références, révision 163, 2026-12-02). Le quota du localStorage
+   est d'environ 5 Mo par origine, facturé en UTF-16 : à lui seul, le
+   catalogue en clair en prenait l'essentiel sur Safari (iPad). Écriture
+   refusée → la synchronisation retéléchargeait les 2,3 Mo à chaque cycle
+   (2 min, retour sur l'onglet) sans jamais réussir : latence ET catalogue
+   vide sur l'appareil.
+
+   Ces clés sont donc stockées compressées (lz-string, UTF-16 valide),
+   précédées de `PACKED_PREFIX` — aucun JSON ne commence ainsi, donc une
+   valeur encore en clair (ancien appareil, sauvegarde) se lit telle quelle.
+   Tout passe par `getStored` / `writeKey` : le reste de l'application et la
+   synchronisation ne voient que du JSON.
+
+   La décompression est mémorisée par valeur brute : relire une clé qui n'a
+   pas changé ne coûte qu'une comparaison de chaînes.
+*/
+export const PACKED_PREFIX = "lz1:";
+const PACKED_KEYS: ReadonlySet<string> = new Set([chapterNotesKey]);
+const unpackedCache = new Map<string, { raw: string; text: string | null }>();
+
+/** Valeur à écrire réellement pour `key` (compressée si la clé l'est). */
+export function packStored(key: string, value: string): string {
+  return PACKED_KEYS.has(key) ? PACKED_PREFIX + compressToUTF16(value) : value;
+}
+
+/** Inverse de `packStored` : une valeur en clair passe telle quelle ; une valeur compressée illisible donne `null`. */
+export function unpackStored(raw: string): string | null {
+  if (!raw.startsWith(PACKED_PREFIX)) return raw;
+  const text = decompressFromUTF16(raw.slice(PACKED_PREFIX.length));
+  return typeof text === "string" && text.length > 0 ? text : null;
+}
+
+/**
+ * Recompresse, une fois, les clés compressibles encore stockées en clair
+ * (appareil passé par une version précédente) : libère la place tout de
+ * suite, sans attendre la prochaine écriture. Silencieux pour la
+ * synchronisation (le contenu ne change pas). Sans effet ensuite.
+ */
+export function repackStoredKeys(): void {
+  if (typeof window === "undefined") return;
+  for (const key of PACKED_KEYS) {
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(key);
+    } catch {
+      return;
+    }
+    if (raw === null || raw.startsWith(PACKED_PREFIX)) continue;
+    writeRawSilently(key, raw);
+  }
+}
+
+/** `localStorage.getItem` + décompression mémorisée. LÈVE comme `getItem` (stockage bloqué) : les appelants sont déjà blindés. */
+function getStored(key: string): string | null {
+  const raw = localStorage.getItem(key);
+  if (raw === null || !raw.startsWith(PACKED_PREFIX)) return raw;
+  const cached = unpackedCache.get(key);
+  if (cached && cached.raw === raw) return cached.text;
+  const text = unpackStored(raw);
+  unpackedCache.set(key, { raw, text });
+  return text;
 }
 
 /**
@@ -1677,7 +1775,7 @@ let lastWriteFailure: { key: string; at: string } | null = null;
 export function readFlag(key: string): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return localStorage.getItem(key);
+    return getStored(key);
   } catch {
     return null;
   }
@@ -1731,7 +1829,10 @@ export function lastStorageWriteFailure(): { key: string; at: string } | null {
  */
 function writeKey(key: string, value: string): boolean {
   try {
-    localStorage.setItem(key, value);
+    const stored = packStored(key, value);
+    localStorage.setItem(key, stored);
+    // Ce qu'on vient d'écrire, on le connaît en clair : pas de décompression à la relecture.
+    if (stored !== value) unpackedCache.set(key, { raw: stored, text: value });
     if (lastWriteFailure?.key === key) lastWriteFailure = null;
     if (silentWrites === 0) for (const listener of writeListeners) listener(key);
     return true;
@@ -1990,7 +2091,7 @@ export const localData = {
   /** REMPLACE — la liste déjà rangée par lib/anki-snapshot.ts#upsertSnapshot. */
   saveAnkiSnapshots: (items: AnkiSnapshot[]): boolean => writeKey(ankiSnapshotsKey, JSON.stringify(items)),
   /* ── Cours et méthodes par chapitre ── */
-  chapterNotes: (): ChapterNotes[] => (typeof window === "undefined" ? [] : normalizeChapterNotes(readList(chapterNotesKey))),
+  chapterNotes: (): ChapterNotes[] => (typeof window === "undefined" ? [] : readChapterNotes()),
   /** REMPLACE — la liste complète, comme les autres collections. */
   saveChapterNotes: (items: ChapterNotes[]): boolean => writeKey(chapterNotesKey, JSON.stringify(items)),
   /* ── Fiches d'exercice (énoncés collés ou ajoutés par l'élève) — locales, non synchronisées ── */
