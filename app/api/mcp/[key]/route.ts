@@ -10,7 +10,7 @@ import { toSubject } from "@/lib/annales";
 import { ERROR_SOURCES, ERROR_TYPES, normalizeErrorEntry, normalizeReviewItem, type ErrorEntry, type ErrorSource, type ErrorType, type ReviewItem } from "@/lib/storage";
 import { addMethodes, COURSE_CHUNK_MAX, findChapter, METHODS_PER_CALL_MAX, normalizeChapterNotes, notesFor, setCourse, STEPS_MAX, type ChapterNotes } from "@/lib/chapter-notes";
 import { addChapterErrors, describeChapter } from "@/lib/mcp-chapter-notes";
-import { addChapterExos, describeChapterExos, describeExosOverview, logChapterExos } from "@/lib/mcp-exos";
+import { addChapterExos, addRedoTasks, describeChapterExos, describeExosOverview, logChapterExos, missedFollowUps } from "@/lib/mcp-exos";
 import { normalizeAttempts } from "@/lib/attempts";
 import { addEcheances, deleteEcheance, describeEcheance, ECHEANCE_SUBJECTS, ECHEANCE_TYPES, ECHEANCES_MAX, listEcheances, updateEcheance } from "@/lib/mcp-echeances";
 
@@ -127,6 +127,20 @@ const ECHEANCE_FIELDS = {
 
 const LOCK_RULE =
   "RÈGLE DU VERROU DE COURS : si le chapitre visé figure dans `verrous` (get_today), NE DONNE PAS d'exercice dessus. Dis à l'élève de reprendre son cours, puis interroge-le sur les fiches `interrogeable: true` (recto seul ; il répond de tête ; compare au verso) et note avec review_cards. Le chapitre se déverrouille quand toutes ses fiches sont notées « good » ou « easy ».";
+
+/**
+ * Consignes données à TOUTE conversation qui branche ce connecteur (demande
+ * de l'élève, 2026-12-02 : « faut que tu coches à chaque fois quand je
+ * travaille dans le chat […] fait, pas fait, mal fait, raté, pourquoi »).
+ */
+const SERVER_INSTRUCTIONS = [
+  "TaekdHub est l'outil de travail d'un élève de prépa MP. Ce qu'il fait AVEC TOI dans la conversation doit y être noté, sans qu'il ait à le demander :",
+  "1. Un exo du catalogue (annale, BEOS, manuel : get_exos pour le trouver) traité dans le chat → log_exos dès qu'il est fini : statut seul (réussi sans aide), indices (réussi avec ton aide ou un indice), rate (raté, bloqué, ou corrigé lu). Mets TOUJOURS `piege` quand il y a eu indice ou échec : POURQUOI, en une ligne concrète (« a oublié de vérifier que χ_u est scindé »). Un raté part tout seul dans son carnet d'erreurs et devient une tâche « Refaire » dans 3 jours.",
+  "2. Un exo hors catalogue (inventé par toi, tiré d'un poly) → s'il vient d'un sujet ou d'un livre identifiable, ajoute-le d'abord avec add_exos puis log_exos ; sinon log_exercise, et add_errors pour chaque erreur faite.",
+  "3. Mal fait = réussi mais avec erreurs de calcul ou de rédaction : statut indices + piège, et add_errors pour l'erreur précise.",
+  "4. Pas fait (prévu mais sauté, ou abandonné avant d'avoir cherché) : ne coche RIEN — la case reste à faire. Dis-le-lui simplement.",
+  "5. À la fin, résume en une ligne ce que tu as noté (cases, pièges, tâches). Ne coche jamais ce qu'il n'a pas fait devant toi ou dit avoir fait.",
+].join("\n");
 
 const mcp = createMcpHandler((server) => {
   server.registerTool(
@@ -435,7 +449,7 @@ const mcp = createMcpHandler((server) => {
     {
       title: "Cocher des cases du suivi des exos",
       description:
-        "Note ce que l'élève a fait sur des exos du catalogue : statut seul (réussi sans aide), indices (réussi avec indices) ou rate (raté, ou corrigé ouvert). Une tentative par case ; la date de retour se calcule seule (raté 3 j, indices 7 j, seul 14 puis 30, 60…). Entrée par identifiant (get_exos) ou par titre ; questions à cocher si l'entrée en a. Un piège noté apparaît dans la séance de révision. Ne coche que ce que l'élève t'a dit avoir fait.",
+        "Note ce que l'élève a fait sur des exos du catalogue : statut seul (réussi sans aide), indices (réussi avec indices) ou rate (raté, ou corrigé ouvert). Une tentative par case ; la date de retour se calcule seule (raté 3 j, indices 7 j, seul 14 puis 30, 60…). Entrée par identifiant (get_exos) ou par titre ; questions à cocher si l'entrée en a. Un piège noté apparaît dans la séance de révision. À appeler DE TOI-MÊME dès qu'un exo du catalogue est fini dans la conversation, avec `piege` (le pourquoi, en une ligne) dès qu'il y a eu indice ou échec. Un « rate » ajoute aussi le piège au carnet d'erreurs et une tâche « Refaire » au jour du retour. Ne coche que ce que l'élève a fait devant toi ou dit avoir fait ; un exo sauté ne se coche pas.",
       inputSchema: z.object({
         chapitre: CHAPTER_FIELD,
         matiere: SUBJECT_HINT,
@@ -460,9 +474,24 @@ const mcp = createMcpHandler((server) => {
       try {
         const notes = await readChapterNotes(user_id);
         const now = new Date();
-        const outcome = await mutateCollection(collectionStore(user_id, "attempts"), (current) => logChapterExos(current, notes, found.chapter, cases, now, now.toLocaleDateString("en-CA"))).catch(failure);
+        const today = now.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
+        const outcome = await mutateCollection(collectionStore(user_id, "attempts"), (current) => logChapterExos(current, notes, found.chapter, cases, now, today)).catch(failure);
         if (!outcome.ok) return text(`Erreur : ${outcome.error}`);
-        return text(`Cases cochées sur « ${found.chapter.title} » :\n${outcome.value.logged.map((line) => `- ${line}`).join("\n")}`);
+        const lines = [`Cases cochées sur « ${found.chapter.title} » :`, ...outcome.value.logged.map((line) => `- ${line}`)];
+        // Raté : mêmes suites que sur l'écran Exos (carnet d'erreurs, tâche « Refaire » au jour du retour).
+        if (outcome.value.missed.length) {
+          const follow = missedFollowUps(found.chapter, outcome.value.missed, today);
+          if (follow.errors.length) {
+            const errorsOutcome = await mutateCollection(collectionStore(user_id, "errors"), (current) => {
+              const result = addChapterErrors(current, found.chapter, follow.errors, now);
+              return result.ok ? { ok: true, items: result.items, value: result.value } : result;
+            }).catch(failure);
+            lines.push(errorsOutcome.ok ? `Pièges notés dans le carnet d'erreurs : ${errorsOutcome.value.added}.` : `Carnet d'erreurs non mis à jour : ${errorsOutcome.error}`);
+          }
+          const tasksOutcome = await mutateCollection(collectionStore(user_id, "workItems"), (current) => addRedoTasks(current, found.chapter, follow.tasks, now)).catch(failure);
+          lines.push(tasksOutcome.ok ? `Tâches « Refaire » datées du ${follow.tasks[0]?.dueDate} : ${tasksOutcome.value}.` : `Tâche « Refaire » non créée : ${tasksOutcome.error}`);
+        }
+        return text(lines.join("\n"));
       } catch (cause) {
         return text(`Erreur : ${failure(cause).error}`);
       }
@@ -608,7 +637,7 @@ const mcp = createMcpHandler((server) => {
       return text(JSON.stringify(buildTodaySnapshot(byName, annales.data, new Date())));
     }
   );
-});
+}, { instructions: SERVER_INSTRUCTIONS });
 
 async function guarded(req: Request) {
   const secret = process.env.MCP_SECRET;

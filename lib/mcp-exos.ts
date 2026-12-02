@@ -1,6 +1,7 @@
 import { normalizeAttempts, type ExerciseAttempt } from "@/lib/attempts";
 import { notesFor, setChapterExos, type ChapterNotes } from "@/lib/chapter-notes";
 import {
+  addDays,
   addExos,
   attemptForGrade,
   catalogueChapters,
@@ -11,11 +12,16 @@ import {
   EXO_SOURCE_LABEL,
   EXO_STATUS_LABEL,
   findExo,
+  intervalFor,
   weakChapters,
+  type ExoEntry,
   type ExoStatus,
   type NewExo,
 } from "@/lib/exos";
 import type { ProgrammeChapter } from "@/lib/programme-data";
+import { normalizeWorkItem, type WorkItem } from "@/lib/storage";
+import { createWorkItem } from "@/lib/work-items";
+import type { NewChapterError } from "@/lib/mcp-chapter-notes";
 
 /**
  * CE QUE LE CONNECTEUR FAIT DES EXOS — la partie pure des outils `get_exos`,
@@ -82,7 +88,14 @@ export interface LogExoInput {
   piege?: string;
 }
 
-export type LogExosOutcome = { ok: true; items: ExerciseAttempt[]; value: { logged: string[] } } | { ok: false; error: string };
+/** Une case ratée, pour les suites que l'écran Exos donne aussi (carnet d'erreurs, tâche « Refaire »). */
+export interface MissedCase {
+  entry: ExoEntry;
+  question: string | null;
+  piege: string | null;
+}
+
+export type LogExosOutcome = { ok: true; items: ExerciseAttempt[]; value: { logged: string[]; missed: MissedCase[] } } | { ok: false; error: string };
 
 /** Coche des cases : une tentative par case. L'entrée se donne par identifiant ou par titre. */
 export function logChapterExos(currentAttempts: unknown, notes: ChapterNotes[], chapter: ProgrammeChapter, inputs: LogExoInput[], now: Date, today: string): LogExosOutcome {
@@ -90,6 +103,7 @@ export function logChapterExos(currentAttempts: unknown, notes: ChapterNotes[], 
   const attempts = normalizeAttempts(currentAttempts);
   const created: ExerciseAttempt[] = [];
   const logged: string[] = [];
+  const missed: MissedCase[] = [];
   for (const input of inputs) {
     const entry = findExo(entries, input.exo);
     if (!entry) return { ok: false, error: `Entrée « ${input.exo} » introuvable dans le catalogue de ${chapter.title} : lis get_exos pour son identifiant, ou ajoute-la avec add_exos.` };
@@ -98,8 +112,51 @@ export function logChapterExos(currentAttempts: unknown, notes: ChapterNotes[], 
     for (const question of questions) {
       if (question !== null && !entry.questions.includes(question)) return { ok: false, error: `Question « ${question} » absente de « ${entry.titre} » (${entry.questions.join(", ") || "aucune"}).` };
       created.push(attemptForGrade({ chapter, entry, question, status: input.statut, note: input.piege }, now, today));
-      logged.push(`${entry.titre}${question ? ` · Q${question}` : ""} → ${EXO_STATUS_LABEL[input.statut]}`);
+      logged.push(`${entry.titre}${question ? ` · Q${question}` : ""} → ${EXO_STATUS_LABEL[input.statut]}${input.piege?.trim() ? ` (${input.piege.trim()})` : ""}`);
+      if (input.statut === "rate") missed.push({ entry, question, piege: input.piege?.trim() || null });
     }
   }
-  return { ok: true, items: [...attempts, ...created], value: { logged } };
+  return { ok: true, items: [...attempts, ...created], value: { logged, missed } };
+}
+
+/**
+ * Les suites d'un « Raté » coché depuis la conversation — les MÊMES que sur
+ * l'écran Exos (hooks/use-exos.ts#grade), pour que l'échec ne se perde pas
+ * quel que soit l'endroit où il est noté :
+ *   - le piège, s'il est dit, part dans le carnet d'erreurs du chapitre ;
+ *   - une tâche « Refaire : … » est datée au jour du retour (3 jours), une
+ *     seule par entrée même si plusieurs questions sont ratées.
+ */
+export function missedFollowUps(chapter: ProgrammeChapter, missed: MissedCase[], today: string): { errors: NewChapterError[]; tasks: { title: string; dueDate: string; note: string }[] } {
+  const errors: NewChapterError[] = [];
+  const byEntry = new Map<string, { entry: ExoEntry; questions: string[]; pieges: string[] }>();
+  for (const { entry, question, piege } of missed) {
+    if (piege) errors.push({ description: `${question ? `${entry.titre} · Q${question}` : entry.titre} : ${piege}`.slice(0, 200), type: "méthode", source: "exercice", date: today });
+    const group = byEntry.get(entry.id) ?? { entry, questions: [], pieges: [] };
+    if (question) group.questions.push(`Q${question}`);
+    if (piege) group.pieges.push(piege);
+    byEntry.set(entry.id, group);
+  }
+  const dueDate = addDays(today, intervalFor("rate", 0));
+  const tasks = [...byEntry.values()].map(({ entry, questions, pieges }) => ({
+    title: `Refaire : ${entry.titre}${questions.length ? ` · ${questions.join(", ")}` : ""}`.slice(0, 120),
+    dueDate,
+    note: [chapter.title, entry.url ?? null, entry.page ? `Manuel ${entry.page}` : null, ...pieges.map((piege) => `Piège : ${piege}`)].filter(Boolean).join("\n"),
+  }));
+  return { errors, tasks };
+}
+
+/** Ajoute les tâches « Refaire » à la liste des travaux, sans doublon (même titre, même jour, encore à faire). */
+export function addRedoTasks(current: unknown, chapter: ProgrammeChapter, tasks: { title: string; dueDate: string; note: string }[], now: Date): { ok: true; items: WorkItem[]; value: number } {
+  const items = (Array.isArray(current) ? current : []).map(normalizeWorkItem);
+  const taken = new Set(items.filter((item) => item.status !== "abandonné").map((item) => `${item.title}|${item.dueDate}`));
+  let added = 0;
+  for (const task of tasks) {
+    if (taken.has(`${task.title}|${task.dueDate}`)) continue;
+    const item = createWorkItem({ title: task.title, kind: "exercices", subject: chapter.subject, estimatedMinutes: 20, dueDate: task.dueDate }, now);
+    items.push({ ...item, note: task.note });
+    taken.add(`${task.title}|${task.dueDate}`);
+    added += 1;
+  }
+  return { ok: true, items, value: added };
 }

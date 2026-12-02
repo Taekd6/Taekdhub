@@ -26,7 +26,7 @@ import {
   type ExoEntry,
   type ExoStatus,
 } from "@/lib/exos";
-import { addChapterExos, describeChapterExos, describeExosOverview, logChapterExos } from "@/lib/mcp-exos";
+import { addChapterExos, addRedoTasks, describeChapterExos, describeExosOverview, logChapterExos, missedFollowUps } from "@/lib/mcp-exos";
 import { PROGRAMME_BY_ID } from "@/lib/programme-data";
 
 const evn = PROGRAMME_BY_ID.get("m2-evn")!;
@@ -247,5 +247,43 @@ describe("liens directs par question", () => {
     const all = caseStates([day("2026-11-10", "18", "rate"), day("2026-11-20", "19", "seul"), day("2026-11-20", "20", "seul")]);
     expect(resumeQuestion(evn.id, wiki, all, "2026-11-20")).toBe("18");
     expect(resumeQuestion(evn.id, wiki, all, "2026-11-12")).toBeNull();
+  });
+});
+
+describe("log_exos depuis la conversation — un raté a les mêmes suites que sur l'écran", () => {
+  const notes = (() => {
+    const added = addChapterExos([], reduction, [{ source: "annale", titre: "CCINP Maths 1 · MP 2025", url: "https://www.wikiprepa.fr/concours/ecrit/x/corrige", questions: 4 }], NOW);
+    if (!added.ok) throw new Error("ajout refusé");
+    return added.items;
+  })();
+
+  it("rend les cases ratées, avec leur piège, et seulement elles", () => {
+    const logged = logChapterExos([], notes, reduction, [{ exo: "CCINP Maths 1 · MP 2025", questions: ["1", "2"], statut: "rate", piege: "χ_u non scindé" }, { exo: "CCINP Maths 1 · MP 2025", questions: ["3"], statut: "seul" }], NOW, "2026-11-20");
+    if (!logged.ok) throw new Error(logged.error);
+    expect(logged.value.missed.map((item) => item.question)).toEqual(["1", "2"]);
+    expect(logged.value.logged[0]).toMatch(/Raté \(χ_u non scindé\)/);
+  });
+
+  it("piège → carnet d'erreurs ; une seule tâche « Refaire » par sujet, datée au retour (3 j)", () => {
+    const logged = logChapterExos([], notes, reduction, [{ exo: "CCINP Maths 1 · MP 2025", questions: ["1", "2"], statut: "rate", piege: "χ_u non scindé" }], NOW, "2026-11-20");
+    if (!logged.ok) throw new Error(logged.error);
+    const follow = missedFollowUps(reduction, logged.value.missed, "2026-11-20");
+    expect(follow.errors).toHaveLength(2);
+    expect(follow.errors[0].description).toBe("CCINP Maths 1 · MP 2025 · Q1 : χ_u non scindé");
+    expect(follow.tasks).toHaveLength(1);
+    expect(follow.tasks[0]).toMatchObject({ title: "Refaire : CCINP Maths 1 · MP 2025 · Q1, Q2", dueDate: "2026-11-23" });
+    expect(follow.tasks[0].note).toMatch(/wikiprepa/);
+    const first = addRedoTasks([], reduction, follow.tasks, NOW);
+    expect(first.value).toBe(1);
+    expect(first.items[0]).toMatchObject({ kind: "exercices", subject: reduction.subject, status: "à faire" });
+    expect(addRedoTasks(first.items, reduction, follow.tasks, NOW).value).toBe(0);
+  });
+
+  it("sans piège, pas d'erreur inventée, mais la tâche reste", () => {
+    const logged = logChapterExos([], notes, reduction, [{ exo: "CCINP Maths 1 · MP 2025", questions: ["4"], statut: "rate" }], NOW, "2026-11-20");
+    if (!logged.ok) throw new Error(logged.error);
+    const follow = missedFollowUps(reduction, logged.value.missed, "2026-11-20");
+    expect(follow.errors).toEqual([]);
+    expect(follow.tasks).toHaveLength(1);
   });
 });
