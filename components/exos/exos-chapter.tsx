@@ -179,7 +179,9 @@ export function ExosChapter({ chapter, embedded = false }: { chapter: ProgrammeC
           {sources.map((source) => {
             // Annales et oraux : le plus récent d'abord (l'ordre d'insertion, lui, ne dit rien) ; manuels et TD gardent leur numérotation.
             const list = entries.filter((entry) => entry.source === source && visible(entry));
-            if (source === "annale" || source === "beos") list.sort((a, b) => (b.annee ?? 0) - (a.annee ?? 0) || a.titre.localeCompare(b.titre, "fr"));
+            // Ta filière d'abord : les sujets MP/MPI avant ceux de PC, PSI, PT… (copiés pour l'entraînement).
+            const mine = (entry: ExoEntry) => (/\bMPI?\b/.test(entry.titre) ? 0 : 1);
+            if (source === "annale" || source === "beos") list.sort((a, b) => mine(a) - mine(b) || (b.annee ?? 0) - (a.annee ?? 0) || a.titre.localeCompare(b.titre, "fr"));
             if (filter !== "tout" && filter !== "revoir" && filter !== source) return null;
             return (
               <section key={source} className="x-card x-src" aria-label={SOURCE_TITLE[source]}>
