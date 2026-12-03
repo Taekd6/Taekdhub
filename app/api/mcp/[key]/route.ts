@@ -16,6 +16,7 @@ import { parseBundledCatalogue, withBundledCatalogue, type BundledCatalogue } fr
 import { BEOS_CATALOGUE_JSON } from "@/data/beos-catalogue.generated";
 import { PROFS_CATALOGUE_JSON } from "@/data/profs-catalogue.generated";
 import { mergeBundled, parseProfsCatalogue } from "@/lib/profs-catalogue";
+import { chapterHotspots, recurringPitfalls, type Recurrence } from "@/lib/error-patterns";
 import { addEcheances, deleteEcheance, describeEcheance, ECHEANCE_SUBJECTS, ECHEANCE_TYPES, ECHEANCES_MAX, listEcheances, updateEcheance } from "@/lib/mcp-echeances";
 
 /**
@@ -534,6 +535,41 @@ const mcp = createMcpHandler((server) => {
       if (chapitre) q = q.ilike("chapitre", `%${chapitre}%`);
       const { data, error } = await q;
       return text(error ? `Erreur : ${error.message}` : JSON.stringify(data));
+    }
+  );
+
+  server.registerTool(
+    "get_pieges",
+    {
+      title: "Pièges qui reviennent",
+      description:
+        "Les pièges que l'élève refait (carnet d'erreurs, toutes matières) : famille, nombre de fois, dernière date, la question à se poser, et les chapitres où les erreurs s'accumulent sur 30 jours. À lire AVANT de le faire travailler une matière : choisis des exos qui retombent sur ces pièges et pose-lui la question plutôt que de donner la réponse.",
+      inputSchema: z.object({ matiere: z.string().optional().describe("filtre facultatif : Mathématiques, Physique, Chimie, Informatique, Français, Anglais") }),
+    },
+    async ({ matiere }) => {
+      const user_id = await ownerId();
+      if (!user_id) return text(NO_OWNER);
+      const all = await readErrors(user_id).catch(() => null);
+      if (!all) return text("Erreur : carnet d'erreurs illisible.");
+      const wanted = matiere?.trim().toLowerCase();
+      const errors = wanted ? all.filter((entry) => entry.subject.toLowerCase().startsWith(wanted.slice(0, 4))) : all;
+      const now = new Date();
+      const pack = (r: Recurrence) => ({
+        piege: r.label,
+        fois: r.entries.length,
+        ce_mois: r.recent,
+        derniere: r.last,
+        matieres: r.subjects,
+        ...(r.question ? { question: r.question } : {}),
+        exemples: r.entries.slice(0, 3).map((entry) => `${entry.date} · ${entry.description}`),
+      });
+      return text(
+        JSON.stringify({
+          erreurs_lues: errors.length,
+          pieges: recurringPitfalls(errors, now).map(pack),
+          chapitres_qui_fuient: chapterHotspots(errors, now).map(pack),
+        })
+      );
     }
   );
 

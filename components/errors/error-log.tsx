@@ -5,6 +5,7 @@ import { BookmarkCheck, BookmarkPlus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ErrorCapture } from "@/components/errors/error-capture";
 import { ErrorStats, WhyItWorks, type StatsPeriod } from "@/components/errors/error-stats";
+import { RecurringPitfalls } from "@/components/errors/recurring-pitfalls";
 import { SubjectAvatar } from "@/components/subject-avatar";
 import { Button } from "@/components/ui/button";
 import { PageHero } from "@/components/ui/page-hero";
@@ -191,6 +192,9 @@ export function ErrorLog() {
         {/* CE QUI REVIENT — une tuile collante à droite sur grand écran, sous
             la liste sur téléphone (l'action d'abord). */}
         <aside aria-label="Ce qui revient" className="h-fit space-y-4 lg:sticky lg:top-[calc(var(--nav-h)+1.5rem)]">
+          <div className="surface p-6">
+            <RecurringPitfalls errors={errors} subject={subject === "all" ? null : subject} />
+          </div>
           <div className="surface p-6">
             <ErrorStats errors={errors} subject={subject === "all" ? null : subject} period={period} onPeriod={setPeriod} />
           </div>
