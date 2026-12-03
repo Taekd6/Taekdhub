@@ -778,3 +778,14 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
   - « Aucune séance enregistrée » sur `/progress` quand les seules séances durent moins d'une minute ;
   - la fenêtre de restauration ne compte pas les cases d'exos ni les notes de chapitre du fichier.
 - Vérifié : tsc, eslint, 111 fichiers de tests (1 676 réussis + 1 échec attendu), `next build`. NON vérifié : iPad réel ; fermeture du flux d'écoute en production (à confirmer dans les erreurs Vercel après déploiement).
+
+### 2026-12-03 (midi) — Défauts restants corrigés, test de charge (branche `claude/pensive-darwin-1jbqyu`)
+- `ad6e91d` fusionné dans `main` (« Fais » de l'élève) ; déploiements de production READY sur les deux projets.
+- Consigne de l'élève : pas de questions d'apprentissage sur le travail de dev. Faire apprendre seulement sur ce qu'il demande d'apprendre.
+- `ce1e8b2` :
+  - Progression affichait « Aucune séance enregistrée » quand les séances duraient moins d'une minute. `PeriodTotals.sessionCount` existe désormais, et le message dit « 1 séance…, mais moins d'une minute au total ».
+  - La restauration annonce tout le contenu du fichier (`describeBackup` : cases d'exos, chapitres, échéances, notes compris). La promesse de copie de sécurité n'apparaît que si l'appareil a des données.
+- Test de charge à 390 px (700 séances, 250 tâches, 400 erreurs, 3 000 cases BEOS) : 21 pages sans erreur console, séance de 2 728 cases ouverte en 0,6 s, notation enchaînée.
+- Production : aucune erreur depuis le déploiement de `ad6e91d`, mais aucun appel au connecteur non plus sur la période. La fin des coupures de 60 s n'est donc PAS encore confirmée.
+- Non fait : relecture des chapitres secondaires du classement BEOS ; test sur iPad réel. Avertissement d'hydratation de `/annales` (dev seulement) laissé tel quel.
+- `ce1e8b2` NON fusionné : attendre le « fusionne ».
