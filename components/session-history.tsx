@@ -192,7 +192,9 @@ export function SessionHistory() {
                           Les deux chiffres, eux, restent. */}
                       {isToday(day.date) && plannedToday > 0 && (
                         <span className="font-semibold text-accent/70">
-                          <span className="hidden sm:inline"> réalisées</span> · {formatSpan(plannedToday * 60)}
+                          {/* Sous `sm`, un seul mot court : « < 1 min · 1 h 20 » seul ne disait pas ce qu'est la seconde durée. */}
+                          <span className="hidden sm:inline"> réalisées</span> · <span className="sm:hidden">reste </span>
+                          {formatSpan(plannedToday * 60)}
                           <span className="hidden sm:inline"> encore au planning</span>
                         </span>
                       )}

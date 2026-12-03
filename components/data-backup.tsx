@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { Group, Row } from "@/components/ui/grouped";
 import { usePrepahubData } from "@/hooks/use-prepahub-data";
 import { useAccount } from "@/components/account/account-provider";
-import { exportBackup, localData, restoreBackup, validateBackupPayload, type BackupPayload } from "@/lib/storage";
+import { backupHasData, buildBackupPayload, exportBackup, restoreBackup, validateBackupPayload, type BackupPayload } from "@/lib/storage";
 
 export function DataBackup() {
   const { refresh } = usePrepahubData();
@@ -72,7 +72,7 @@ export function DataBackup() {
     // FILET : l'état actuel de l'appareil part d'abord dans un fichier. Un
     // mauvais fichier choisi ne coûte plus l'année — il suffit de
     // restaurer « avant-restauration ».
-    const hadData = localData.sessions().length + localData.workItems().length + localData.grades().length + localData.chapterMemory().length + localData.reviewItems().length + localData.errors().length > 0;
+    const hadData = backupHasData(buildBackupPayload());
     if (hadData) exportBackup("avant-restauration");
     const outcome = restoreBackup(pendingImport);
     setPendingImport(null);

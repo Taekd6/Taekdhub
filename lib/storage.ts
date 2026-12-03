@@ -2315,6 +2315,19 @@ export function buildBackupPayload(now: Date = new Date()): BackupPayload {
 }
 
 /**
+ * L'appareil a-t-il quelque chose à perdre ? Vrai dès qu'UNE liste de la
+ * sauvegarde est non vide. La restauration s'en sert pour décider de la
+ * copie « avant-restauration » : l'ancien test ne regardait que six listes
+ * choisies à la main, et un appareil qui n'avait « que » des cases d'exos
+ * cochées et des notes de chapitre les voyait écrasées sans copie — alors
+ * que l'écran de confirmation promettait le contraire. Parcourir le contenu
+ * plutôt qu'une liste de noms couvre aussi les collections de demain.
+ */
+export function backupHasData(payload: BackupPayload): boolean {
+  return Object.values(payload).some((value) => Array.isArray(value) && value.length > 0);
+}
+
+/**
  * Télécharge la sauvegarde complète. `label` s'ajoute au nom du fichier
  * (« avant-restauration »). Le jour du nom est le jour LOCAL :
  * `toISOString()` donnait la veille entre minuit et 2 h à Paris.

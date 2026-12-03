@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PACKED_PREFIX, STORAGE_KEYS, packStored, readFlag, repackStoredKeys, unpackStored, buildBackupPayload, lastStorageWriteFailure, localData, onLocalWrite, writeRawSilently, normalizeCheckin, normalizeErrorEntry, normalizeGrade, normalizePreferences, normalizeSession, normalizeWorkItem, purgeRetiredBankData, restoreBackup, validateBackupPayload } from "@/lib/storage";
+import { backupHasData, PACKED_PREFIX, STORAGE_KEYS, packStored, readFlag, repackStoredKeys, unpackStored, buildBackupPayload, lastStorageWriteFailure, localData, onLocalWrite, writeRawSilently, normalizeCheckin, normalizeErrorEntry, normalizeGrade, normalizePreferences, normalizeSession, normalizeWorkItem, purgeRetiredBankData, restoreBackup, validateBackupPayload } from "@/lib/storage";
 import { createSheet, EMPTY_DRAFT } from "@/lib/exercise-sheets";
 import { DEFAULT_PALETTE, PALETTE_IDS } from "@/lib/theme";
 import type { AttemptResult, WorkSession } from "@/lib/supabase/types";
@@ -818,6 +818,18 @@ describe("banque d'exercices retirée — les anciennes données ne gênent plus
     expect(payload).not.toHaveProperty("exercises");
     expect(payload).not.toHaveProperty("chapters");
     expect(validateBackupPayload(JSON.parse(JSON.stringify(payload)))).toBe(true);
+  });
+
+  it("backupHasData : un appareil vide n'a rien à perdre", () => {
+    const empty = withWritableStorage({}, () => buildBackupPayload(new Date("2026-09-20T12:00:00.000Z")));
+    expect(backupHasData(empty)).toBe(false);
+  });
+
+  it("backupHasData : des cases d'exos ou des notes de chapitre suffisent à exiger la copie de sécurité", () => {
+    const empty = withWritableStorage({}, () => buildBackupPayload(new Date("2026-09-20T12:00:00.000Z")));
+    expect(backupHasData({ ...empty, attempts: [{} as never] })).toBe(true);
+    expect(backupHasData({ ...empty, chapterNotes: [{} as never] })).toBe(true);
+    expect(backupHasData({ ...empty, dayPlans: [{} as never] })).toBe(true);
   });
 
   it("une ANCIENNE sauvegarde avec des exercices et des chapitres reste valide…", () => {
