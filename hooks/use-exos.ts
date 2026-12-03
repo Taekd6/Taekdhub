@@ -15,7 +15,9 @@ import {
   catalogueChapters,
   exoFromUrl,
   intervalFor,
+  lastAttemptOf,
   undoLastAttempt,
+  withoutFollowUps,
   withQuestion,
   addDays,
   type CatalogueChapter,
@@ -24,7 +26,7 @@ import {
   type NewExo,
 } from "@/lib/exos";
 import type { ProgrammeChapter } from "@/lib/programme-data";
-import { createWorkItem } from "@/lib/work-items";
+import { abandonWorkItem, createWorkItem } from "@/lib/work-items";
 
 /**
  * Fusion + découpage par chapitre, mémorisés pour TOUT l'onglet : plusieurs
@@ -87,7 +89,19 @@ export function useExos() {
     [attempts, errors, workItems, saveAttempts, saveErrors, saveWorkItems]
   );
 
-  const undo = useCallback((chapterId: string, entryId: string, question: string | null) => saveAttempts(undoLastAttempt(attempts, caseKey(chapterId, entryId, question))), [attempts, saveAttempts]);
+  const undo = useCallback(
+    (chapterId: string, entryId: string, question: string | null) => {
+      const key = caseKey(chapterId, entryId, question);
+      const last = lastAttemptOf(attempts, key);
+      if (!last) return;
+      saveAttempts(undoLastAttempt(attempts, key));
+      // Un raté annulé emporte la tâche « Refaire » et l'erreur qu'il avait créées (si intactes).
+      const kept = withoutFollowUps(last, workItems, errors);
+      if (kept.abandon.length) saveWorkItems(kept.abandon.reduce((items, id) => abandonWorkItem(items, id), workItems));
+      if (kept.errors.length !== errors.length) saveErrors(kept.errors);
+    },
+    [attempts, workItems, errors, saveAttempts, saveWorkItems, saveErrors]
+  );
 
   /** Ajoute des entrées au catalogue d'un chapitre (lien collé ou saisie). Renvoie l'entrée touchée. */
   const addEntries = useCallback(

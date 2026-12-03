@@ -2,6 +2,7 @@ import { foldText } from "@/lib/annales";
 import { isCleanSuccess, type ExerciseAttempt } from "@/lib/attempts";
 import { PROGRAMME, PROGRAMME_BY_ID, type ProgrammeChapter } from "@/lib/programme-data";
 import type { Subject } from "@/lib/supabase/types";
+import type { ErrorEntry, WorkItem } from "@/lib/storage";
 
 /**
  * EXOS — le catalogue des exercices à faire et le suivi case par case.
@@ -325,9 +326,33 @@ export function attemptForGrade(grade: ExoGrade, now: Date, day: string): Exerci
 }
 
 /** Retire la DERNIÈRE tentative d'une case (« Effacer » annule le dernier geste, pas l'historique entier). */
+/** Le dernier essai d'une case, celui qu'« Annuler le dernier essai » retire. */
+export function lastAttemptOf(attempts: ExerciseAttempt[], key: string): ExerciseAttempt | undefined {
+  return attempts.filter((attempt) => attempt.exerciseKey === key).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop();
+}
+
 export function undoLastAttempt(attempts: ExerciseAttempt[], key: string): ExerciseAttempt[] {
-  const last = attempts.filter((attempt) => attempt.exerciseKey === key).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).pop();
+  const last = lastAttemptOf(attempts, key);
   return last ? attempts.filter((attempt) => attempt.id !== last.id) : attempts;
+}
+
+/**
+ * CE QU'UN RATÉ A SEMÉ, À RETIRER AVEC LUI. Un raté crée, au même instant
+ * (même `createdAt`), une tâche « Refaire : … » et, s'il y a un piège, une
+ * erreur au carnet (hooks/use-exos.ts#grade). Annuler un raté coché par
+ * erreur laissait les deux derrière lui : une tâche fantôme dans 3 jours et
+ * un faux raté dans le carnet. On ne retire que ce qui est resté INTACT —
+ * une tâche ni faite, ni reportée ; une erreur sans « bonne idée » ajoutée :
+ * ce que l'élève a déjà retravaillé lui appartient.
+ */
+export function withoutFollowUps(attempt: ExerciseAttempt, workItems: WorkItem[], errors: ErrorEntry[]): { abandon: string[]; errors: ErrorEntry[] } {
+  if (attempt.result !== "échec") return { abandon: [], errors };
+  const stamp = attempt.createdAt;
+  return {
+    // Une tâche ne se SUPPRIME pas : elle passe « abandonnée » (la fusion par identifiant, locale et synchronisée, la ressusciterait).
+    abandon: workItems.filter((item) => item.createdAt === stamp && item.title.startsWith("Refaire : ") && item.status === "à faire" && item.postponements.length === 0).map((item) => item.id),
+    errors: errors.filter((error) => !(error.createdAt === stamp && error.source === "exercice" && error.fix === null)),
+  };
 }
 
 /* ── Le tableau de bord ─────────────────────────────────────────── */

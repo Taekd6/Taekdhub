@@ -21,6 +21,7 @@ import {
   streakDays,
   activityDays,
   undoLastAttempt,
+  withoutFollowUps,
   weakChapters,
   withQuestion,
   type ExoEntry,
@@ -140,6 +141,22 @@ describe("cases", () => {
     const key = caseKey("m2-evn", "e1", "1");
     const list = [attempt(key, "2026-11-01", "rate"), attempt(key, "2026-11-02", "seul")];
     expect(undoLastAttempt(list, key).map((x) => x.day)).toEqual(["2026-11-01"]);
+  });
+
+  it("annuler un raté retire la tâche « Refaire » et l'erreur créées avec lui, si elles sont intactes", () => {
+    const rate = attemptForGrade({ chapter: evn, entry: entry(), question: null, status: "rate", note: "piège" }, NOW, "2026-11-20");
+    const stamp = rate.createdAt;
+    const task = (over: object) => ({ id: "t", title: "Refaire : X", status: "à faire", postponements: [], createdAt: stamp, ...over }) as never;
+    const error = (over: object) => ({ id: "e", source: "exercice", fix: null, createdAt: stamp, ...over }) as never;
+    const out = withoutFollowUps(
+      rate,
+      [task({}), task({ id: "fait", status: "terminé" }), task({ id: "reporte", postponements: [{}] }), task({ id: "autre", createdAt: "2026-01-01T00:00:00.000Z" }), task({ id: "perso", title: "DM" })],
+      [error({}), error({ id: "retravaillee", fix: "la bonne idée" }), error({ id: "colle", source: "colle" })]
+    );
+    expect(out.abandon).toEqual(["t"]);
+    expect(out.errors.map((x: { id: string }) => x.id)).toEqual(["retravaillee", "colle"]);
+    const reussi = attemptForGrade({ chapter: evn, entry: entry(), question: null, status: "seul" }, NOW, "2026-11-20");
+    expect(withoutFollowUps(reussi, [task({})], [error({})]).abandon).toEqual([]);
   });
 });
 
