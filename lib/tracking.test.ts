@@ -74,6 +74,14 @@ describe("totaux d'une période", () => {
     expect(computePeriodTotals(sessions, "30j", NOW).minutes).toBe(300);
   });
 
+  it("compte les séances de la période, même de quelques secondes", () => {
+    expect(computePeriodTotals(sessions, "7j", NOW).sessionCount).toBe(3);
+    const brief = { ...daysBefore(0, 1), duration_seconds: 5 };
+    const totals = computePeriodTotals([brief], "7j", NOW);
+    expect(totals.minutes).toBe(0);
+    expect(totals.sessionCount).toBe(1);
+  });
+
   it("des 3 derniers mois", () => {
     expect(computePeriodTotals(sessions, "3mois", NOW).minutes).toBe(360);
   });

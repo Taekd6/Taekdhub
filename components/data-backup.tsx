@@ -1,13 +1,13 @@
 "use client";
 
 import { AlertTriangle, Download, Upload } from "lucide-react";
-import { ChangeEvent, useRef, useState } from "react";
+import { ChangeEvent, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { Group, Row } from "@/components/ui/grouped";
 import { usePrepahubData } from "@/hooks/use-prepahub-data";
 import { useAccount } from "@/components/account/account-provider";
-import { backupHasData, buildBackupPayload, exportBackup, restoreBackup, validateBackupPayload, type BackupPayload } from "@/lib/storage";
+import { backupHasData, buildBackupPayload, describeBackup, exportBackup, restoreBackup, validateBackupPayload, type BackupPayload } from "@/lib/storage";
 
 export function DataBackup() {
   const { refresh } = usePrepahubData();
@@ -23,6 +23,8 @@ export function DataBackup() {
    */
   const [failed, setFailed] = useState(false);
   const [pendingImport, setPendingImport] = useState<BackupPayload | null>(null);
+  // Lu à l'ouverture de la confirmation : la phrase « une copie sera téléchargée » ne promet que ce qui se fera.
+  const localHasData = useMemo(() => (pendingImport ? backupHasData(buildBackupPayload()) : false), [pendingImport]);
 
   function exportData() {
     exportBackup();
@@ -146,29 +148,11 @@ export function DataBackup() {
             <div className="t-body text-muted">
               <p className="t-subhead text-ink">Remplacer tes données locales ?</p>
               <p className="mt-1 text-[0.9375rem]">
-                Ce fichier contient <span className="font-medium text-ink">{pendingImport.sessions.length}</span> séance
-                {pendingImport.sessions.length > 1 ? "s" : ""}
-                {pendingImport.reviewItems?.length ? (
-                  <>
-                    , <span className="font-medium text-ink">{pendingImport.reviewItems.length}</span> ligne
-                    {pendingImport.reviewItems.length > 1 ? "s" : ""} du carnet « À revoir »
-                  </>
-                ) : null}
-                {pendingImport.errors?.length ? (
-                  <>
-                    , <span className="font-medium text-ink">{pendingImport.errors.length}</span> erreur
-                    {pendingImport.errors.length > 1 ? "s" : ""} du carnet d&apos;erreurs
-                  </>
-                ) : null}
-                {pendingImport.weekSnapshots?.length ? (
-                  <>
-                    {" "}
-                    et <span className="font-medium text-ink">{pendingImport.weekSnapshots.length}</span> semaine
-                    {pendingImport.weekSnapshots.length > 1 ? "s" : ""} figée{pendingImport.weekSnapshots.length > 1 ? "s" : ""}
-                  </>
-                ) : null}
-                {pendingImport.exportedAt && ` (exporté le ${new Date(pendingImport.exportedAt).toLocaleDateString("fr-FR")})`}. Cette
-                action remplacera définitivement tes séances, échéances, notes, carnet « À revoir », carnet d&apos;erreurs, préférences et historique de progression actuels sur cet appareil. Une copie de tes données actuelles sera d&apos;abord téléchargée, par sécurité.
+                Ce fichier contient <span className="font-medium text-ink">{describeBackup(pendingImport)}</span>
+                {pendingImport.exportedAt && ` (exporté le ${new Date(pendingImport.exportedAt).toLocaleDateString("fr-FR")})`}. Cette action remplacera
+                définitivement tes séances, échéances, notes, cases d&apos;exos, chapitres, carnets « À revoir » et d&apos;erreurs, préférences et historique de
+                progression actuels sur cet appareil.
+                {localHasData ? " Une copie de tes données actuelles sera d'abord téléchargée, par sécurité." : " Cet appareil ne contient encore rien : il n'y a rien à copier avant."}
               </p>
             </div>
           </div>

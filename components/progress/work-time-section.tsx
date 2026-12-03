@@ -90,8 +90,12 @@ export function WorkTimeSection({ sessions, preferences }: { sessions: WorkSessi
     >
       {totals.minutes === 0 ? (
         <Insufficient
-          what={`Aucune séance enregistrée sur les ${PERIOD_LABELS[period]}.`}
-          how="Ton suivi commence dès la première séance chronométrée."
+          what={
+            totals.sessionCount > 0
+              ? `${totals.sessionCount} séance${totals.sessionCount > 1 ? "s" : ""} sur les ${PERIOD_LABELS[period]}, mais moins d'une minute au total.`
+              : `Aucune séance enregistrée sur les ${PERIOD_LABELS[period]}.`
+          }
+          how={totals.sessionCount > 0 ? "Le suivi compte en minutes : il démarre dès la première minute travaillée." : "Ton suivi commence dès la première séance chronométrée."}
         />
       ) : (
         <>

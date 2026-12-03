@@ -2328,6 +2328,28 @@ export function backupHasData(payload: BackupPayload): boolean {
 }
 
 /**
+ * Ce que contient un fichier, en mots, pour l'écran de confirmation de la
+ * restauration : « 12 séances, 340 cases d'exos cochées et 81 chapitres
+ * (cours, méthodes, exos) ». Ne liste que ce qui est non vide.
+ */
+export function describeBackup(payload: BackupPayload): string {
+  const count = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+  const parts = [
+    payload.sessions.length ? count(payload.sessions.length, "séance", "séances") : null,
+    payload.workItems?.length ? count(payload.workItems.length, "échéance", "échéances") : null,
+    payload.grades?.length ? count(payload.grades.length, "note", "notes") : null,
+    payload.attempts?.length ? count(payload.attempts.length, "case d'exo cochée", "cases d'exos cochées") : null,
+    payload.chapterNotes?.length ? count(payload.chapterNotes.length, "chapitre (cours, méthodes, exos)", "chapitres (cours, méthodes, exos)") : null,
+    payload.reviewItems?.length ? count(payload.reviewItems.length, "ligne du carnet « À revoir »", "lignes du carnet « À revoir »") : null,
+    payload.errors?.length ? count(payload.errors.length, "erreur du carnet d'erreurs", "erreurs du carnet d'erreurs") : null,
+    payload.chapterMemory?.length ? count(payload.chapterMemory.length, "chapitre en mémoire", "chapitres en mémoire") : null,
+    payload.weekSnapshots?.length ? count(payload.weekSnapshots.length, "semaine figée", "semaines figées") : null,
+  ].filter((part): part is string => part !== null);
+  if (parts.length === 0) return "aucune donnée";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} et ${parts[parts.length - 1]}`;
+}
+
+/**
  * Télécharge la sauvegarde complète. `label` s'ajoute au nom du fichier
  * (« avant-restauration »). Le jour du nom est le jour LOCAL :
  * `toISOString()` donnait la veille entre minuit et 2 h à Paris.

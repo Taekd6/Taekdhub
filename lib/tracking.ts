@@ -62,6 +62,8 @@ export interface PeriodTotals {
   dailyAverage: number;
   /** Jours où au moins une minute a été travaillée. */
   activeDays: number;
+  /** Séances commencées sur la période, même de quelques secondes (« 0 min » n'est pas « aucune séance »). */
+  sessionCount: number;
   /** Minutes sur la période PRÉCÉDENTE de même longueur. */
   previousMinutes: number;
   deltaMinutes: number;
@@ -89,9 +91,11 @@ export function computePeriodTotals(sessions: WorkSession[], period: TrackingPer
   // minute CUMULÉE sur la journée — voir lib/analytics/consistency.ts).
   const active = new Set<string>();
   const secondsByDay = new Map<string, number>();
+  let sessionCount = 0;
   for (const session of sessions) {
     const started = new Date(session.started_at);
     if (started < since || started > now) continue;
+    sessionCount += 1;
     const key = dayKey(started);
     secondsByDay.set(key, (secondsByDay.get(key) ?? 0) + session.duration_seconds);
   }
@@ -103,6 +107,7 @@ export function computePeriodTotals(sessions: WorkSession[], period: TrackingPer
     minutes,
     dailyAverage: Math.round(minutes / days),
     activeDays: active.size,
+    sessionCount,
     previousMinutes,
     deltaMinutes: minutes - previousMinutes,
     deltaPercent: previousMinutes > 0 ? Math.round(((minutes - previousMinutes) / previousMinutes) * 100) : null,

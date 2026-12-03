@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupHasData, PACKED_PREFIX, STORAGE_KEYS, packStored, readFlag, repackStoredKeys, unpackStored, buildBackupPayload, lastStorageWriteFailure, localData, onLocalWrite, writeRawSilently, normalizeCheckin, normalizeErrorEntry, normalizeGrade, normalizePreferences, normalizeSession, normalizeWorkItem, purgeRetiredBankData, restoreBackup, validateBackupPayload } from "@/lib/storage";
+import { backupHasData, describeBackup, PACKED_PREFIX, STORAGE_KEYS, packStored, readFlag, repackStoredKeys, unpackStored, buildBackupPayload, lastStorageWriteFailure, localData, onLocalWrite, writeRawSilently, normalizeCheckin, normalizeErrorEntry, normalizeGrade, normalizePreferences, normalizeSession, normalizeWorkItem, purgeRetiredBankData, restoreBackup, validateBackupPayload } from "@/lib/storage";
 import { createSheet, EMPTY_DRAFT } from "@/lib/exercise-sheets";
 import { DEFAULT_PALETTE, PALETTE_IDS } from "@/lib/theme";
 import type { AttemptResult, WorkSession } from "@/lib/supabase/types";
@@ -818,6 +818,14 @@ describe("banque d'exercices retirée — les anciennes données ne gênent plus
     expect(payload).not.toHaveProperty("exercises");
     expect(payload).not.toHaveProperty("chapters");
     expect(validateBackupPayload(JSON.parse(JSON.stringify(payload)))).toBe(true);
+  });
+
+  it("describeBackup : ne cite que ce qui est présent, cases d'exos et chapitres compris", () => {
+    const empty = withWritableStorage({}, () => buildBackupPayload(new Date("2026-09-20T12:00:00.000Z")));
+    expect(describeBackup(empty)).toBe("aucune donnée");
+    expect(describeBackup({ ...empty, sessions: [{}, {}] as never, attempts: [{}] as never, chapterNotes: [{}, {}, {}] as never })).toBe(
+      "2 séances, 1 case d'exo cochée et 3 chapitres (cours, méthodes, exos)"
+    );
   });
 
   it("backupHasData : un appareil vide n'a rien à perdre", () => {
