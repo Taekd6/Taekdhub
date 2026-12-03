@@ -13,7 +13,7 @@ import { cn } from "@/lib/cn";
 import type { CalendarEvent } from "@/lib/calendar";
 import type { WorkItem } from "@/lib/storage";
 import { currentOrNext, eveningList, formatHm, localDay, nextExam, weekLoad, type DayColumn } from "@/lib/week-agenda";
-import { createWorkItem, toggleWorkItemDone } from "@/lib/work-items";
+import { createWorkItem, guessFromTitle, toggleWorkItemDone } from "@/lib/work-items";
 import { TaskDetail } from "@/components/week/task-detail";
 
 /**
@@ -67,7 +67,8 @@ export function EveningWidget({ workItems, saveWorkItems, now, className }: { wo
     event.preventDefault();
     if (!title.trim()) return;
     const today = localDay(now);
-    const item = createWorkItem({ title, kind: "autre", subject: null, estimatedMinutes: 45, dueDate: today }, now);
+    const guess = guessFromTitle(title);
+    const item = createWorkItem({ title, kind: guess.kind ?? "autre", subject: guess.subject, estimatedMinutes: 45, dueDate: today }, now);
     saveWorkItems([{ ...item, plan: { day: today, time: time || null, place: null } }, ...workItems]);
     setTitle("");
     setTime("");

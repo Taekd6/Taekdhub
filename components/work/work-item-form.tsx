@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { suggestEstimate } from "@/lib/estimation";
 import { subjects } from "@/lib/study";
-import { createWorkItem, WORK_ITEM_KIND_META } from "@/lib/work-items";
+import { createWorkItem, guessFromTitle, WORK_ITEM_KIND_META } from "@/lib/work-items";
 import { WORK_ITEM_KINDS, type WorkItem, type WorkItemKind } from "@/lib/storage";
 import type { Subject, WorkSession } from "@/lib/supabase/types";
 
@@ -40,6 +40,16 @@ export function WorkItemForm({
   const [dueDate, setDueDate] = useState("");
   const [minutes, setMinutes] = useState(60);
   const [important, setImportant] = useState(false);
+  // Choisi à la main pour ce travail : le titre ne le réécrit plus.
+  const [picked, setPicked] = useState({ kind: false, subject: false });
+
+  /** « DM de physique » règle la nature et la matière, sauf choix déjà fait à la main. */
+  function changeTitle(value: string) {
+    setTitle(value);
+    const guess = guessFromTitle(value);
+    if (guess.kind && !picked.kind) setKind(guess.kind);
+    if (guess.subject && !picked.subject) setSubject(guess.subject);
+  }
 
   const suggestion = useMemo(
     () => suggestEstimate(kind, subject || null, workItems, sessions),
@@ -68,6 +78,7 @@ export function WorkItemForm({
     setTitle("");
     setDueDate("");
     setImportant(false);
+    setPicked({ kind: false, subject: false });
   }
 
   return (
@@ -83,7 +94,7 @@ export function WorkItemForm({
           <Input
             aria-label="Intitulé du travail"
             value={title}
-            onChange={(event) => setTitle(event.target.value)}
+            onChange={(event) => changeTitle(event.target.value)}
             placeholder="DM de maths, révision des intégrales…"
             autoComplete="off"
           />
@@ -99,7 +110,10 @@ export function WorkItemForm({
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
         <label className="min-w-0">
           <span className="sr-only">Nature du travail</span>
-          <Select aria-label="Nature du travail" value={kind} onChange={(event) => setKind(event.target.value as WorkItemKind)}>
+          <Select aria-label="Nature du travail" value={kind} onChange={(event) => {
+              setKind(event.target.value as WorkItemKind);
+              setPicked((current) => ({ ...current, kind: true }));
+            }}>
             {WORK_ITEM_KINDS.map((value) => (
               <option key={value} value={value}>
                 {WORK_ITEM_KIND_META[value].label}
@@ -110,7 +124,10 @@ export function WorkItemForm({
 
         <label className="min-w-0">
           <span className="sr-only">Matière</span>
-          <Select aria-label="Matière du travail" value={subject} onChange={(event) => setSubject(event.target.value as Subject | "")}>
+          <Select aria-label="Matière du travail" value={subject} onChange={(event) => {
+              setSubject(event.target.value as Subject | "");
+              setPicked((current) => ({ ...current, subject: true }));
+            }}>
             <option value="">Sans matière</option>
             {subjects.map((value) => (
               <option key={value}>{value}</option>

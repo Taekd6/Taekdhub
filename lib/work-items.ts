@@ -1,6 +1,7 @@
 import { dayKey } from "@/lib/study";
 import type { Subject, WorkSession } from "@/lib/supabase/types";
 import type { WorkItem, WorkItemKind, WorkItemStatus } from "@/lib/storage";
+import { subjectOfTitle } from "@/lib/subject-of-title";
 
 /**
  * MODÈLE DU TRAVAIL PLANIFIABLE — la couche « pour quand ».
@@ -194,3 +195,27 @@ export const WORK_ITEM_STATUS_META: Record<WorkItemStatus, { label: string }> = 
   terminé: { label: "Terminé" },
   abandonné: { label: "Abandonné" },
 };
+
+/** Un mot entier, accents compris (`\b` ignore « é » : « écrit » ne serait jamais reconnu). */
+const word = (alternatives: string) => new RegExp(`(?<!\\p{L})(?:${alternatives})(?!\\p{L})`, "iu");
+
+/**
+ * CE QUE LE TITRE DIT DÉJÀ. « DM de physique », « Colle de maths jeudi » :
+ * la nature et la matière sont dans le titre, les redemander est une
+ * friction. `null` quand le titre ne dit rien — le formulaire garde alors
+ * ce qui était choisi. L'ordre compte : « concours blanc » est un DS, pas
+ * une préparation concours.
+ */
+const KIND_PATTERNS: Array<[RegExp, WorkItemKind]> = [
+  [word("ds|devoirs? surveillés?|concours blancs?"), "ds"],
+  [word("dm|devoirs? (?:à la |a la )?maison"), "dm"],
+  [word("colles?|kh[oô]lles?|interros?"), "colle"],
+  [word("td|exos?|exercices?|feuilles?|séries?|series?"), "exercices"],
+  [word("révisions?|revisions?|réviser|reviser|chapitres?|apprendre|relire|fiches?"), "chapitre"],
+  [word("concours|annales?|oraux|écrits?|ecrits?"), "concours"],
+];
+
+export function guessFromTitle(title: string): { kind: WorkItemKind | null; subject: Subject | null } {
+  const kind = KIND_PATTERNS.find(([pattern]) => pattern.test(title))?.[1] ?? null;
+  return { kind, subject: subjectOfTitle(title) };
+}

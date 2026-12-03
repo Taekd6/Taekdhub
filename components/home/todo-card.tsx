@@ -11,7 +11,7 @@ import { groupTodo, shortDay } from "@/lib/todo-view";
 import { dayKey, subjects } from "@/lib/study";
 import type { WorkItem } from "@/lib/storage";
 import type { Subject } from "@/lib/supabase/types";
-import { abandonWorkItem, completeWorkItem, createWorkItem } from "@/lib/work-items";
+import { abandonWorkItem, completeWorkItem, createWorkItem, guessFromTitle } from "@/lib/work-items";
 
 /**
  * « À FAIRE » SUR L'ACCUEIL — la liste de l'élève, pas une recommandation :
@@ -33,7 +33,9 @@ export function TodoCard({ workItems, saveWorkItems, className }: { workItems: W
   function add(event: React.FormEvent) {
     event.preventDefault();
     if (!title.trim()) return;
-    saveWorkItems([createWorkItem({ title, kind: "autre", subject: subject || null, estimatedMinutes: 30, dueDate: dueDate || null }), ...workItems]);
+    // Pas de menu « nature » ici : le titre (« DM de physique ») la donne, et la matière si elle n'est pas choisie.
+    const guess = guessFromTitle(title);
+    saveWorkItems([createWorkItem({ title, kind: guess.kind ?? "autre", subject: subject || guess.subject, estimatedMinutes: 30, dueDate: dueDate || null }), ...workItems]);
     setTitle("");
     setDueDate("");
   }

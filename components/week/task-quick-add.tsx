@@ -7,7 +7,7 @@ import { Input, Select } from "@/components/ui/input";
 import { subjects } from "@/lib/study";
 import type { WorkItem, WorkItemKind } from "@/lib/storage";
 import type { Subject } from "@/lib/supabase/types";
-import { createWorkItem } from "@/lib/work-items";
+import { createWorkItem, guessFromTitle } from "@/lib/work-items";
 
 const KINDS: Array<{ value: WorkItemKind; label: string }> = [
   { value: "exercices", label: "Exos / TD" },
@@ -44,10 +44,21 @@ export function TaskQuickAdd({
   const [minutes, setMinutes] = useState(60);
   const [date, setDate] = useState(day);
   const [hour, setHour] = useState(time ?? "");
+  // Choisi à la main pour ce travail : le titre ne le réécrit plus.
+  const [picked, setPicked] = useState({ kind: false, subject: false });
+
+  /** « DM de physique » règle la nature et la matière, sauf choix déjà fait à la main. */
+  function changeTitle(value: string) {
+    setTitle(value);
+    const guess = guessFromTitle(value);
+    if (guess.kind && !picked.kind) setKind(guess.kind);
+    if (guess.subject && !picked.subject) setSubject(guess.subject);
+  }
 
   useEffect(() => {
     if (!open) return;
     setTitle("");
+    setPicked({ kind: false, subject: false });
     setDate(day);
     setHour(time ?? "");
   }, [open, day, time]);
@@ -65,7 +76,7 @@ export function TaskQuickAdd({
       <form onSubmit={submit} className="space-y-3">
         <label className="block">
           <span className="t-label mb-1 block">Quoi</span>
-          <Input autoFocus value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Ex. Séries : exos 1, 2, 3" maxLength={120} />
+          <Input autoFocus value={title} onChange={(event) => changeTitle(event.target.value)} placeholder="Ex. Séries : exos 1, 2, 3" maxLength={120} />
         </label>
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
@@ -78,7 +89,13 @@ export function TaskQuickAdd({
           </label>
           <label className="block">
             <span className="t-label mb-1 block">Matière</span>
-            <Select value={subject} onChange={(event) => setSubject(event.target.value as Subject | "")}>
+            <Select
+              value={subject}
+              onChange={(event) => {
+                setSubject(event.target.value as Subject | "");
+                setPicked((current) => ({ ...current, subject: true }));
+              }}
+            >
               <option value="">Sans matière</option>
               {subjects.map((entry) => (
                 <option key={entry} value={entry}>
@@ -89,7 +106,13 @@ export function TaskQuickAdd({
           </label>
           <label className="block">
             <span className="t-label mb-1 block">Type</span>
-            <Select value={kind} onChange={(event) => setKind(event.target.value as WorkItemKind)}>
+            <Select
+              value={kind}
+              onChange={(event) => {
+                setKind(event.target.value as WorkItemKind);
+                setPicked((current) => ({ ...current, kind: true }));
+              }}
+            >
               {KINDS.map((entry) => (
                 <option key={entry.value} value={entry.value}>
                   {entry.label}

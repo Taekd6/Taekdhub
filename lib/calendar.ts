@@ -1,5 +1,8 @@
 import ICAL from "ical.js";
 import type { Subject } from "@/lib/supabase/types";
+import { subjectOfTitle } from "@/lib/subject-of-title";
+
+export { subjectOfTitle };
 
 /**
  * CALENDRIERS DE L'ÉLÈVE (mission 18) — l'emploi du temps vient de SES agendas,
@@ -105,21 +108,6 @@ export function normalizeCalendarFeeds(raw: unknown): CalendarFeed[] {
 }
 
 /* ── Classement d'un événement, d'après son titre ─────────────────────── */
-
-const SUBJECT_PATTERNS: Array<[RegExp, Subject]> = [
-  [/\bmath/i, "Mathématiques"],
-  [/\bchimi|\bcristallo/i, "Chimie"],
-  [/\bphysi/i, "Physique"],
-  [/\binfo\s*(sp[eé]|option)|\boption\s*info|\bocaml/i, "Informatique Spé"],
-  [/\binfo|\bpython/i, "Informatique TC"],
-  [/\bfran[cç]ais|\bphilo|\blettres/i, "Français"],
-  [/\banglais|\benglish/i, "Anglais"],
-];
-
-export function subjectOfTitle(title: string): Subject | null {
-  for (const [pattern, subject] of SUBJECT_PATTERNS) if (pattern.test(title)) return subject;
-  return null;
-}
 
 export function kindOfTitle(title: string): CalendarEventKind {
   if (/\b(ds|devoir surveill|concours blanc|pr[ée]paration au ds)\b/i.test(title)) return "ds";

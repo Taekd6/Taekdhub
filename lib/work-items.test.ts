@@ -5,6 +5,7 @@ import {
   completeWorkItem,
   createWorkItem,
   daysUntilDue,
+  guessFromTitle,
   doneMinutes,
   isOverdue,
   progressPercent,
@@ -158,5 +159,28 @@ describe("création", () => {
 
   it("une estimation nulle ou négative est ramenée à une minute, jamais à zéro", () => {
     expect(createWorkItem({ title: "x", kind: "autre", subject: null, estimatedMinutes: 0, dueDate: null }, NOW).estimatedMinutes).toBe(1);
+  });
+});
+
+describe("guessFromTitle", () => {
+  it.each([
+    ["DM de physique ondes", "dm", "Physique"],
+    ["Devoir maison maths n°7", "dm", "Mathématiques"],
+    ["DS de chimie samedi", "ds", "Chimie"],
+    ["Concours blanc", "ds", null],
+    ["Colle de maths jeudi", "colle", "Mathématiques"],
+    ["Khôlle d'anglais", "colle", "Anglais"],
+    ["TD info", "exercices", "Informatique TC"],
+    ["Feuille d'exos réduction", "exercices", null],
+    ["Révision des intégrales", "chapitre", null],
+    ["Écrits Centrale : annales", "concours", null],
+    ["Acheter du pain", null, null],
+  ] as const)("« %s » → %s / %s", (title, kind, subject) => {
+    expect(guessFromTitle(title)).toEqual({ kind, subject });
+  });
+
+  it("ne voit pas « ds » dans un autre mot", () => {
+    expect(guessFromTitle("Fonds marins").kind).toBeNull();
+    expect(guessFromTitle("Admission").kind).toBeNull();
   });
 });
