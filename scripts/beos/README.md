@@ -22,9 +22,15 @@ de l'environnement cloud, Node a besoin de :
    ne rangent pas sont lus, uniquement pour être classés : le texte n'est pas conservé.
 4. **Classement** : `node build.mjs all.jsonl texts.json existing.json final.json`.
    Les règles sont dans `rules.mjs`. Quand les mots-clés ne suffisent pas, on classe
-   d'après l'énoncé, mais seulement si un chapitre domine nettement ; ces entrées
-   portent « rangé d'après l'énoncé » dans leur détail. Les oraux sans classement
-   sûr sont écartés (le script affiche leur nombre).
+   d'après l'énoncé, mais seulement si un chapitre domine nettement. Ces cas, et
+   ceux rangés par un mot-clé large (« Analyse », « Électromagnétisme ») ou pas
+   rangés du tout, ont été
+   RELUS un par un, énoncé en main : `relecture.txt` (n° BEOS → chapitre(s), ou
+   `-` pour écarter) prime sur les règles. Le premier passage automatique se
+   trompait sur ≈ 37 % de ces cas. Les entrées relues portent « rangé d'après
+   l'énoncé » dans leur détail. Les oraux sans classement sûr sont écartés (le
+   script affiche leur nombre). Un nouvel oral classé autrement que par ses
+   mots-clés devrait être relu de la même façon.
 5. **Émission** : `node emit.mjs final.json AAAA-MM-JJ` (depuis la racine du dépôt).
    La commande réécrit `data/beos-catalogue.generated.ts`.
 

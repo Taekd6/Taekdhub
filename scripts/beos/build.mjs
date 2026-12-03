@@ -6,6 +6,10 @@ const L = fs.readFileSync(allPath, "utf8").trim().split("\n").map(JSON.parse).fi
 const texts = fs.existsSync(textsPath) ? JSON.parse(fs.readFileSync(textsPath, "utf8")) : {};
 const existing = new Set(fs.existsSync(existingPath) ? JSON.parse(fs.readFileSync(existingPath, "utf8")) : []);
 const KEEP = new Set(["MP", "MPI", "PC", "PSI", "PT", "TSI"]);
+// Relecture, énoncé en main, des oraux que les mots-clés ne rangent pas sûrement (relecture.txt) :
+// « <n> <chapitre>[,<chapitre>] », ou « <n> - » pour écarter. Elle prime sur les règles.
+const reviewPath = new URL("./relecture.txt", import.meta.url);
+const review = new Map(fs.existsSync(reviewPath) ? fs.readFileSync(reviewPath, "utf8").trim().split("\n").filter((l) => l && !l.startsWith("#")).map((l) => { const [n, c] = l.split(" "); return [Number(n), c === "-" ? [] : c.split(",")]; }) : []);
 const CONC = [[/CCINP|CCP/, "CCINP"], [/Mines-T[ée]l[ée]com/, "Mines-Télécom"], [/Mines-Ponts/, "Mines-Ponts"], [/Centrale/, "Centrale-Supélec"], [/^X|Polytechnique|ENS/, "X-ENS"], [/e3a|E3A/i, "e3a"], [/CASTing|Petites Mines/i, "Petites Mines"]];
 const conc = (c) => (CONC.find(([re]) => re.test(c || ""))?.[1]) ?? (c || "").replace(/\s*\(.*\)$/, "").trim();
 const out = {}; const stats = { kept: 0, skippedFiliere: 0, skippedType: 0, skippedExisting: 0, unclassified: [], how: {} };
@@ -14,6 +18,8 @@ for (const r of L) {
   if (/^(Entretien|ADS)/i.test(r.types || "") && !/Exercice/.test(r.types || "")) { stats.skippedType++; continue; }
   if (existing.has(r.id)) { stats.skippedExisting++; continue; }
   const c = classify(r.matieres, r.motscles, texts[r.id] ?? null);
+  // Relu (énoncé en main) : prime sur les règles, y compris pour un oral qu'elles ne rangeaient pas.
+  if ((c.how !== "mots-cles" || !c.chapters.length) && review.has(r.id)) { c.chapters = review.get(r.id); c.how = "enonce"; }
   stats.how[c.how] = (stats.how[c.how] || 0) + 1;
   if (!c.chapters.length) { stats.unclassified.push(r.id); continue; }
   stats.kept++;
