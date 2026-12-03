@@ -789,3 +789,16 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - Production : aucune erreur depuis le déploiement de `ad6e91d`, mais aucun appel au connecteur non plus sur la période. La fin des coupures de 60 s n'est donc PAS encore confirmée.
 - Non fait : relecture des chapitres secondaires du classement BEOS ; test sur iPad réel. Avertissement d'hydratation de `/annales` (dev seulement) laissé tel quel.
 - `ce1e8b2` NON fusionné : attendre le « fusionne ».
+
+### 2026-12-03 (après-midi) — Récolte d'exos de profs, analyse de la concurrence (branche `claude/pensive-darwin-1jbqyu`)
+- Demande : « Fusionne, aide-toi des exos de profs sur internet, récolte massive, ce qui fait vraiment la différence face à la concurrence, sans bullshit ; améliore l'environnement ». `60dbd54` fusionné dans `main` en début de séance.
+- Réseau : l'environnement « Taekdhub BEOS » autorise désormais lgarcin.github.io, exo7.emath.fr, bibmath, cahier-de-prepa, wikiprepa, SCEI, Centrale, Mines-Ponts (concoursminesponts.fr), X, CCINP, ENS (accord de l'élève). `mp.cpgedupuydelome.fr` ne résout plus (DNS) : site hors ligne ou déplacé.
+- `9dc38e3` : 4 585 exos de profs livrés (`data/profs-catalogue.generated.ts`, `lib/profs-catalogue.ts`, `scripts/profs/`), réunis aux oraux BEOS dans l'app et le connecteur. Ils apparaissent dans « TD et autres » de chaque chapitre. Métadonnées et lien seulement.
+  - Garcin, 2 412 exos de sup et de spé : oral d'origine (≈ 520 étiquetés : CCINP, Mines-Ponts, Centrale, X, ENS…), étoiles, rubrique, page, corrigé.
+  - Quercia (Exo7 fic00080), 1 859 exos, en grande partie des oraux annotés. Le hors-programme MP est écarté.
+  - Rouget (Exo7), 314 exos avec étoiles et mention « incontournable ».
+  - Poids : 961 Ko, soit 81 Ko compressé, chargé à la demande. La pastille X-ENS reconnaît « X » seul.
+  - Vérifié : tsc, eslint, 112 fichiers de tests (1 683 + 1 échec attendu), écran Exos à 390 px (Réduction : 319 entrées ajoutées, filtre « garcin mines » correct).
+- `a24aa08` : `docs/CONCURRENCE.md`, avec les chiffres SCEI 2026 MP (inscrits, admissibles, rang médian des intégrés par école) et les rapports de jury CCMP 2026 (écrit et oral), cités. Rapports Centrale et X pas encore lus.
+- Manuels Dropbox (Monier, Gozard, Coutens, Bechata-Devulder, Fiat, Beury) : toujours illisibles. Les liens de téléchargement passent par `*.dl.dropboxusercontent.com`, un sous-domaine aléatoire, et l'outil n'autorise pas de joker. Il faut que l'élève ajoute `*.dl.dropboxusercontent.com` dans les réglages réseau de l'environnement.
+- Pistes proposées, non faites : mode « oral blanc » (15 min de préparation chronométrée, grille d'auto-évaluation tirée du rapport CCMP), filtre « incontournable / oral d'origine » dans l'écran Exos, file « bases de sup » d'après les faiblesses citées par le jury.
