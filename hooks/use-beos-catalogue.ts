@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { parseBundledCatalogue, type BundledCatalogue } from "@/lib/beos-catalogue";
+import { mergeBundled, parseProfsCatalogue } from "@/lib/profs-catalogue";
 
 /*
- * Les oraux BEOS livrés avec l'application (lib/beos-catalogue.ts), chargés
+ * Les oraux BEOS et les exos de profs livrés avec l'application
+ * (lib/beos-catalogue.ts, lib/profs-catalogue.ts), chargés
  * UNE fois par onglet et seulement quand un écran Exos les demande : le
  * module généré devient un fichier séparé (import dynamique), mis en cache
  * par le navigateur. Tant qu'il n'est pas là, les écrans affichent le
@@ -14,8 +16,8 @@ let loaded: BundledCatalogue | null = null;
 let loading: Promise<BundledCatalogue> | null = null;
 
 function load(): Promise<BundledCatalogue> {
-  loading ??= import("@/data/beos-catalogue.generated")
-    .then((module) => (loaded = parseBundledCatalogue(module.BEOS_CATALOGUE_JSON)))
+  loading ??= Promise.all([import("@/data/beos-catalogue.generated"), import("@/data/profs-catalogue.generated")])
+    .then(([beos, profs]) => (loaded = mergeBundled(parseBundledCatalogue(beos.BEOS_CATALOGUE_JSON), parseProfsCatalogue(profs.PROFS_CATALOGUE_JSON))))
     .catch(() => {
       loading = null; // hors ligne au premier chargement : on réessaiera au prochain écran
       return new Map() as BundledCatalogue;

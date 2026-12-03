@@ -14,6 +14,8 @@ import { addChapterExos, addRedoTasks, describeChapterExos, describeExosOverview
 import { normalizeAttempts } from "@/lib/attempts";
 import { parseBundledCatalogue, withBundledCatalogue, type BundledCatalogue } from "@/lib/beos-catalogue";
 import { BEOS_CATALOGUE_JSON } from "@/data/beos-catalogue.generated";
+import { PROFS_CATALOGUE_JSON } from "@/data/profs-catalogue.generated";
+import { mergeBundled, parseProfsCatalogue } from "@/lib/profs-catalogue";
 import { addEcheances, deleteEcheance, describeEcheance, ECHEANCE_SUBJECTS, ECHEANCE_TYPES, ECHEANCES_MAX, listEcheances, updateEcheance } from "@/lib/mcp-echeances";
 
 /**
@@ -98,13 +100,13 @@ async function readChapterNotes(user_id: string): Promise<ChapterNotes[]> {
   return normalizeChapterNotes((await collectionStore(user_id, "chapterNotes").read())?.items);
 }
 
-/** Oraux BEOS livrés avec l'application (lib/beos-catalogue.ts) : analysés une fois par instance du serveur. */
-let bundledBeos: BundledCatalogue | null = null;
+/** Oraux BEOS et exos de profs livrés avec l'application (lib/beos-catalogue.ts, lib/profs-catalogue.ts) : analysés une fois par instance du serveur. */
+let bundled: BundledCatalogue | null = null;
 
-/** Le catalogue d'exos tel que l'élève le voit : le sien + les oraux BEOS livrés. Lecture seule — ne jamais le réécrire. */
+/** Le catalogue d'exos tel que l'élève le voit : le sien + les entrées livrées. Lecture seule — ne jamais le réécrire. */
 async function readExoCatalogue(user_id: string): Promise<ChapterNotes[]> {
-  bundledBeos ??= parseBundledCatalogue(BEOS_CATALOGUE_JSON);
-  return withBundledCatalogue(await readChapterNotes(user_id), bundledBeos);
+  bundled ??= mergeBundled(parseBundledCatalogue(BEOS_CATALOGUE_JSON), parseProfsCatalogue(PROFS_CATALOGUE_JSON));
+  return withBundledCatalogue(await readChapterNotes(user_id), bundled);
 }
 
 async function readErrors(user_id: string): Promise<ErrorEntry[]> {

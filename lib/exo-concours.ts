@@ -12,7 +12,7 @@ const BADGES: Array<[RegExp, ConcoursBadge]> = [
   [/ccinp|\bccp\b/i, { key: "ccinp", label: "CCINP", color: "#58a6ff" }],
   [/centrale|supélec|supelec/i, { key: "centrale", label: "Centrale", color: "#f47067" }],
   [/mines/i, { key: "mines", label: "Mines", color: "#e0a030" }],
-  [/x-ens|polytechnique|\bens\b/i, { key: "x-ens", label: "X-ENS", color: "#b083f0" }],
+  [/x-ens|polytechnique|\bens\b|^x\s/i, { key: "x-ens", label: "X-ENS", color: "#b083f0" }],
   [/banque pt|banque-pt|\bpt\b/i, { key: "pt", label: "PT", color: "#39c5cf" }],
   [/enac/i, { key: "enac", label: "ENAC", color: "#8b949e" }],
 ];
