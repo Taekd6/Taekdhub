@@ -16,8 +16,8 @@ let loaded: BundledCatalogue | null = null;
 let loading: Promise<BundledCatalogue> | null = null;
 
 function load(): Promise<BundledCatalogue> {
-  loading ??= Promise.all([import("@/data/beos-catalogue.generated"), import("@/data/profs-catalogue.generated")])
-    .then(([beos, profs]) => (loaded = mergeBundled(parseBundledCatalogue(beos.BEOS_CATALOGUE_JSON), parseProfsCatalogue(profs.PROFS_CATALOGUE_JSON))))
+  loading ??= Promise.all([import("@/data/beos-catalogue.generated"), import("@/data/profs-catalogue.generated"), import("@/data/annales-info.generated")])
+    .then(([beos, profs, info]) => (loaded = mergeBundled(parseBundledCatalogue(beos.BEOS_CATALOGUE_JSON), parseProfsCatalogue(profs.PROFS_CATALOGUE_JSON), parseProfsCatalogue(info.ANNALES_INFO_JSON))))
     .catch(() => {
       loading = null; // hors ligne au premier chargement : on réessaiera au prochain écran
       return new Map() as BundledCatalogue;

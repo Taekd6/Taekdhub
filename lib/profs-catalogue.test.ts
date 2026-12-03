@@ -55,3 +55,31 @@ describe("pastille X", () => {
     expect(concoursBadge({ titre: "Exercice 3", source: "autre" })).toBeNull();
   });
 });
+
+describe("sujets officiels d'informatique", () => {
+  it("une ligne « a » devient une annale, avec ses questions", () => {
+    const json = JSON.stringify({
+      chapters: {
+        "o-automates": [
+          ["s1", "CCINP · Option informatique · MP 2019", "https://x.fr/s1.pdf", 0, 0, "CCINP", 2019, 0, "a", 3],
+          ["s2", "CCINP · Option informatique · MP 2014", "https://x.fr/s2.pdf", 0, 0, "CCINP", 2014, 0, "a", ["I.1", "II.1"]],
+          ["s3", "Sans questions lisibles", "https://x.fr/s3.pdf", 0, 0, "Centrale", 2017, 0, "a"],
+        ],
+      },
+    });
+    const [a, b, c] = parseProfsCatalogue(json).get("o-automates")!;
+    expect(a).toMatchObject({ source: "annale", questions: ["1", "2", "3"], concours: "CCINP", annee: 2019 });
+    expect(b.questions).toEqual(["I.1", "II.1"]);
+    expect(c).toMatchObject({ source: "annale", questions: [] });
+  });
+
+  it("le fichier livré couvre l'informatique commune et l'option", async () => {
+    const { ANNALES_INFO_JSON } = await import("@/data/annales-info.generated");
+    const catalogue = parseProfsCatalogue(ANNALES_INFO_JSON);
+    const all = [...catalogue.values()].flat();
+    expect(new Set(all.map((e) => e.id)).size).toBeGreaterThanOrEqual(30);
+    expect(all.every((e) => e.source === "annale" && e.url?.startsWith("https://"))).toBe(true);
+    expect(catalogue.has("i-sql")).toBe(true);
+    expect(catalogue.has("o-automates")).toBe(true);
+  });
+});
