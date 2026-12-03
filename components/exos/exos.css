@@ -269,3 +269,7 @@
   .exos .x-chap-num b { font-size: 18px; }
   .exos .x-chap .x-schips { display: none; }
 }
+
+/* Gros chapitres : filtre et « Voir 30 de plus ». */
+.exos .x-chapq { width: 100%; margin: 4px 0 12px; }
+.exos .x-more { width: 100%; justify-content: center; margin-top: 8px; }

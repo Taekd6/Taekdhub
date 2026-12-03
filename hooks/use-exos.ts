@@ -2,6 +2,9 @@
 
 import { useCallback, useMemo } from "react";
 import { usePrepahubData } from "@/hooks/use-prepahub-data";
+import { useBeosCatalogue } from "@/hooks/use-beos-catalogue";
+import { withBundledCatalogue, type BundledCatalogue } from "@/lib/beos-catalogue";
+import type { ChapterNotes } from "@/lib/chapter-notes";
 import { notesFor, setChapterExos } from "@/lib/chapter-notes";
 import { createErrorEntry } from "@/lib/error-log";
 import {
@@ -15,12 +18,26 @@ import {
   undoLastAttempt,
   withQuestion,
   addDays,
+  type CatalogueChapter,
   type ExoEntry,
   type ExoStatus,
   type NewExo,
 } from "@/lib/exos";
 import type { ProgrammeChapter } from "@/lib/programme-data";
 import { createWorkItem } from "@/lib/work-items";
+
+/**
+ * Fusion + découpage par chapitre, mémorisés pour TOUT l'onglet : plusieurs
+ * composants appellent `useExos()` en même temps (vue d'ensemble, feuilles,
+ * chapitre), et chacun refaisait le calcul sur ≈ 18 000 entrées.
+ */
+let mergedMemo: { own: ChapterNotes[]; bundled: BundledCatalogue | null; notes: ChapterNotes[]; catalogue: CatalogueChapter[] } | null = null;
+function mergedCatalogue(own: ChapterNotes[], bundled: BundledCatalogue | null): { notes: ChapterNotes[]; catalogue: CatalogueChapter[] } {
+  if (mergedMemo && mergedMemo.own === own && mergedMemo.bundled === bundled) return mergedMemo;
+  const notes = withBundledCatalogue(own, bundled);
+  mergedMemo = { own, bundled, notes, catalogue: catalogueChapters(notes) };
+  return mergedMemo;
+}
 
 /** Le jour local (AAAA-MM-JJ). */
 export function localToday(): string {
@@ -42,7 +59,10 @@ export function useExos() {
   const data = usePrepahubData();
   const { chapterNotes, attempts, errors, workItems, saveAttempts, saveChapterNotes, saveErrors, saveWorkItems, ready } = data;
   const today = localToday();
-  const catalogue = useMemo(() => catalogueChapters(chapterNotes), [chapterNotes]);
+  // Catalogue AFFICHÉ = celui de l'élève + les oraux BEOS livrés (lib/beos-catalogue.ts).
+  // Les écritures ci-dessous partent toujours de `chapterNotes` seul : rien de livré n'est recopié dans ses données.
+  const bundled = useBeosCatalogue();
+  const { notes, catalogue } = mergedCatalogue(chapterNotes, bundled);
   const states = useMemo(() => caseStates(attempts), [attempts]);
 
   const grade = useCallback(
@@ -115,5 +135,5 @@ export function useExos() {
     [chapterNotes, saveChapterNotes]
   );
 
-  return { ready, today, catalogue, states, attempts, grade, undo, addEntries, addLinks, removeEntry };
+  return { ready, today, notes, catalogue, states, attempts, grade, undo, addEntries, addLinks, removeEntry };
 }

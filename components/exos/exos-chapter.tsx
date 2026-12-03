@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useExos } from "@/hooks/use-exos";
 import { notesFor } from "@/lib/chapter-notes";
-import { usePrepahubData } from "@/hooks/use-prepahub-data";
 import { chapterStats, entryCases, EXO_SOURCE_LABEL, questionUrl, resumeQuestion, weakCases, dueCases, type CaseState, type ExoEntry, type ExoSource, type DueCase } from "@/lib/exos";
 import type { ProgrammeChapter } from "@/lib/programme-data";
 import { AddSheet, GradeSheet, SessionSheet } from "@/components/exos/exos-sheets";
@@ -30,6 +29,17 @@ function caseClass(state: CaseState | undefined, today: string): string {
   return state.next <= today ? `${state.status} due` : state.status;
 }
 
+/** Entrées créées d'emblée par source (puis « Voir 30 de plus »). */
+const PAGE = 30;
+
+const foldQuery = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
+
+/** Tous les mots doivent se trouver dans le titre, le détail, le concours ou l'année. */
+function matchesQuery(entry: ExoEntry, words: string[]): boolean {
+  const hay = foldQuery(`${entry.titre} ${entry.detail ?? ""} ${entry.concours ?? ""} ${entry.annee ?? ""}`).join(" ");
+  return words.every((word) => hay.includes(word));
+}
+
 function caseTitle(state: CaseState | undefined, today: string): string {
   if (!state) return "Pas fait";
   const label = { seul: "Fait seul", indices: "Avec indices", rate: "Raté" }[state.status];
@@ -42,11 +52,13 @@ function caseTitle(state: CaseState | undefined, today: string): string {
  * `embedded` : dans l'onglet Exos de la page du chapitre, sans en-tête.
  */
 export function ExosChapter({ chapter, embedded = false }: { chapter: ProgrammeChapter; embedded?: boolean }) {
-  const { chapterNotes } = usePrepahubData();
-  const { ready, today, catalogue, states, grade, undo, addEntries, addLinks } = useExos();
-  const entries = useMemo(() => notesFor(chapterNotes, chapter.id)?.exos ?? [], [chapterNotes, chapter.id]);
+  const { ready, today, notes, catalogue, states, grade, undo, addEntries, addLinks } = useExos();
+  const entries = useMemo(() => notesFor(notes, chapter.id)?.exos ?? [], [notes, chapter.id]);
   const stats = useMemo(() => chapterStats({ chapter, entries }, states, today), [chapter, entries, states, today]);
   const [filter, setFilter] = useState<Filter>("tout");
+  /* Un chapitre peut compter plus de 1 000 oraux BEOS : on en crée 30 par source, puis 30 de plus à la demande. */
+  const [shownPer, setShownPer] = useState<Record<string, number>>({});
+  const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<{ entry: ExoEntry; question: string | null } | null>(null);
   const [adding, setAdding] = useState(false);
   const [session, setSession] = useState<{ title: string; items: DueCase[] } | null>(null);
@@ -71,7 +83,9 @@ export function ExosChapter({ chapter, embedded = false }: { chapter: ProgrammeC
   /* Seules les sources qui ont des entrées : une colonne vide prend de la place pour rien (l'ajout reste en bas de chaque colonne et dans « + Ajouter »). */
   const filled = (["annale", "beos", "manuel", "autre"] as const).filter((source) => entries.some((entry) => entry.source === source));
   const sources = filled.length ? filled : (["annale", "beos", "manuel"] as const);
+  const words = foldQuery(query);
   const visible = (entry: ExoEntry) => {
+    if (words.length && !matchesQuery(entry, words)) return false;
     if (filter === "tout") return true;
     if (filter === "revoir") return entryCases(chapter.id, entry).some(({ key }) => (states.get(key)?.next ?? "9999") <= today);
     return entry.source === filter;
@@ -150,6 +164,18 @@ export function ExosChapter({ chapter, embedded = false }: { chapter: ProgrammeC
         )}
       </div>
 
+      {entries.length > PAGE && filter !== "classiques" && (
+        <input
+          className="x-field x-chapq"
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filtrer (ex. « mp 2024 nilpotent »)"
+          title="Concours, année, filière, mot-clé : tous les mots doivent apparaître"
+          aria-label="Filtrer les exos du chapitre"
+        />
+      )}
+
       {!ready ? (
         <div className="x-emptyc">Chargement…</div>
       ) : filter === "classiques" ? (
@@ -178,10 +204,14 @@ export function ExosChapter({ chapter, embedded = false }: { chapter: ProgrammeC
         <div className={`x-srcs ${sources.length >= 3 ? "three" : sources.length === 2 ? "two" : ""}`}>
           {sources.map((source) => {
             // Annales et oraux : le plus récent d'abord (l'ordre d'insertion, lui, ne dit rien) ; manuels et TD gardent leur numérotation.
-            const list = entries.filter((entry) => entry.source === source && visible(entry));
+            const all = entries.filter((entry) => entry.source === source && visible(entry));
             // Ta filière d'abord : les sujets MP/MPI avant ceux de PC, PSI, PT… (copiés pour l'entraînement).
             const mine = (entry: ExoEntry) => (/\bMPI?\b/.test(entry.titre) ? 0 : 1);
-            if (source === "annale" || source === "beos") list.sort((a, b) => mine(a) - mine(b) || (b.annee ?? 0) - (a.annee ?? 0) || a.titre.localeCompare(b.titre, "fr"));
+            if (source === "annale" || source === "beos") all.sort((a, b) => mine(a) - mine(b) || (b.annee ?? 0) - (a.annee ?? 0) || a.titre.localeCompare(b.titre, "fr"));
+            // Lien direct vers un exo plus loin dans la liste : on l'affiche quand même.
+            const targetAt = target ? all.findIndex((entry) => entry.id === target.id) : -1;
+            const limit = Math.max(shownPer[source] ?? PAGE, targetAt + 1);
+            const list = all.slice(0, limit);
             if (filter !== "tout" && filter !== "revoir" && filter !== source) return null;
             return (
               <section key={source} className="x-card x-src" aria-label={SOURCE_TITLE[source]}>
@@ -232,6 +262,11 @@ export function ExosChapter({ chapter, embedded = false }: { chapter: ProgrammeC
                     </div>
                   </div>
                 ))}
+                {all.length > list.length && (
+                  <button type="button" className="x-btn soft sm x-more" onClick={() => setShownPer((current) => ({ ...current, [source]: list.length + PAGE }))}>
+                    Voir {Math.min(PAGE, all.length - list.length)} de plus · {all.length - list.length} restants
+                  </button>
+                )}
                 {source !== "autre" && (
                   <button type="button" className="x-addex" onClick={() => setAdding(true)}>
                     + Ajouter un exo ou coller un lien

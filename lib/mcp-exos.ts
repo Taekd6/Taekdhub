@@ -53,14 +53,42 @@ export function describeExosOverview(notes: ChapterNotes[], attempts: ExerciseAt
   return lines.join("\n");
 }
 
-/** Un chapitre : chaque entrée du catalogue et l'état de ses cases. */
-export function describeChapterExos(chapter: ProgrammeChapter, notes: ChapterNotes[], attempts: ExerciseAttempt[], today: string): string {
-  const entries = notesFor(notes, chapter.id)?.exos ?? [];
-  if (!entries.length) return `EXOS · ${chapter.title} : catalogue vide. Ajoute des références avec add_exos.`;
+/** Entrées jamais tentées montrées par source, sans `recherche` : un chapitre peut compter plus de 1 000 oraux BEOS. */
+export const UNTRIED_PER_SOURCE = 25;
+
+const foldWords = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/**
+ * Un chapitre : l'état de ses cases. Tout ce qui a déjà été tenté est listé ;
+ * le reste au plus `UNTRIED_PER_SOURCE` par source (les plus récents, MP/MPI
+ * d'abord), sauf avec `recherche` (tous les mots : concours, année, filière,
+ * mot-clé) qui filtre le chapitre entier.
+ */
+export function describeChapterExos(chapter: ProgrammeChapter, notes: ChapterNotes[], attempts: ExerciseAttempt[], today: string, recherche?: string): string {
+  const all = notesFor(notes, chapter.id)?.exos ?? [];
+  if (!all.length) return `EXOS · ${chapter.title} : catalogue vide. Ajoute des références avec add_exos.`;
   const states = caseStates(attempts);
-  const stats = chapterStats({ chapter, entries }, states, today);
-  const lines = [`EXOS · ${chapter.title} (${chapter.id}) — ${stats.done}/${stats.cases} cases faites, maîtrise ${pct(stats.mastery)}, ${stats.due} à revoir`];
-  for (const entry of entries) {
+  const stats = chapterStats({ chapter, entries: all }, states, today);
+  const lines = [`EXOS · ${chapter.title} (${chapter.id}) — ${all.length} entrées, ${stats.done}/${stats.cases} cases faites, maîtrise ${pct(stats.mastery)}, ${stats.due} à revoir`];
+  const words = recherche ? foldWords(recherche).split(/\s+/).filter(Boolean) : [];
+  const matches = (entry: ExoEntry) => {
+    const hay = foldWords(`${entry.titre} ${entry.detail ?? ""} ${entry.concours ?? ""} ${entry.annee ?? ""} ${EXO_SOURCE_LABEL[entry.source]} ${entry.id}`);
+    return words.every((word) => hay.includes(word));
+  };
+  const tried = (entry: ExoEntry) => entryCases(chapter.id, entry).some(({ key }) => states.has(key));
+  const mine = (entry: ExoEntry) => (/\bMPI?\b/.test(entry.titre) ? 0 : 1);
+  const order = (a: ExoEntry, b: ExoEntry) => mine(a) - mine(b) || (b.annee ?? 0) - (a.annee ?? 0);
+  const pool = words.length ? all.filter(matches) : all;
+  const shown: ExoEntry[] = pool.filter(tried);
+  const hidden = new Map<string, number>();
+  for (const source of ["annale", "beos", "manuel", "autre"] as const) {
+    const untried = pool.filter((entry) => entry.source === source && !tried(entry));
+    const keep = words.length ? untried.slice(0, 80) : [...untried].sort(order).slice(0, UNTRIED_PER_SOURCE);
+    shown.push(...keep);
+    if (untried.length > keep.length) hidden.set(EXO_SOURCE_LABEL[source], untried.length - keep.length);
+  }
+  if (words.length) lines.push(`Recherche « ${recherche} » : ${pool.length} entrée(s).`);
+  for (const entry of shown) {
     const cases = entryCases(chapter.id, entry).map(({ key, question }) => {
       const state = states.get(key);
       const label = question ? `Q${question}` : "exo";
@@ -69,6 +97,7 @@ export function describeChapterExos(chapter: ProgrammeChapter, notes: ChapterNot
     });
     lines.push(`- [${EXO_SOURCE_LABEL[entry.source]}] ${entry.titre} (id ${entry.id})${entry.detail ? ` — ${entry.detail}` : ""}${entry.url ? ` — ${entry.url}` : ""}${entry.page ? ` — ${entry.page}` : ""}\n    ${cases.join(" · ")}`);
   }
+  if (hidden.size) lines.push(`Non affichés (jamais faits) : ${[...hidden].map(([label, n]) => `${n} ${label}`).join(", ")}. Pour les voir : get_exos avec \`recherche\` (concours, année, filière ou mot-clé : « centrale 2024 », « mp nilpotent »).`);
   return lines.join("\n");
 }
 

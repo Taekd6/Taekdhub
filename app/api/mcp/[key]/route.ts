@@ -12,6 +12,8 @@ import { addMethodes, COURSE_CHUNK_MAX, findChapter, METHODS_PER_CALL_MAX, norma
 import { addChapterErrors, describeChapter } from "@/lib/mcp-chapter-notes";
 import { addChapterExos, addRedoTasks, describeChapterExos, describeExosOverview, logChapterExos, missedFollowUps } from "@/lib/mcp-exos";
 import { normalizeAttempts } from "@/lib/attempts";
+import { parseBundledCatalogue, withBundledCatalogue, type BundledCatalogue } from "@/lib/beos-catalogue";
+import { BEOS_CATALOGUE_JSON } from "@/data/beos-catalogue.generated";
 import { addEcheances, deleteEcheance, describeEcheance, ECHEANCE_SUBJECTS, ECHEANCE_TYPES, ECHEANCES_MAX, listEcheances, updateEcheance } from "@/lib/mcp-echeances";
 
 /**
@@ -94,6 +96,15 @@ function asReviewItems(raw: unknown): ReviewItem[] {
 
 async function readChapterNotes(user_id: string): Promise<ChapterNotes[]> {
   return normalizeChapterNotes((await collectionStore(user_id, "chapterNotes").read())?.items);
+}
+
+/** Oraux BEOS livrés avec l'application (lib/beos-catalogue.ts) : analysés une fois par instance du serveur. */
+let bundledBeos: BundledCatalogue | null = null;
+
+/** Le catalogue d'exos tel que l'élève le voit : le sien + les oraux BEOS livrés. Lecture seule — ne jamais le réécrire. */
+async function readExoCatalogue(user_id: string): Promise<ChapterNotes[]> {
+  bundledBeos ??= parseBundledCatalogue(BEOS_CATALOGUE_JSON);
+  return withBundledCatalogue(await readChapterNotes(user_id), bundledBeos);
 }
 
 async function readErrors(user_id: string): Promise<ErrorEntry[]> {
@@ -384,19 +395,23 @@ const mcp = createMcpHandler((server) => {
       title: "Lire le suivi des exos (catalogue et cases cochées)",
       description:
         "Le suivi d'exercices de l'élève (écran Exos de TaekdHub) : un catalogue de RÉFÉRENCES par chapitre (sujets d'annales Wikiprepa, exos d'oral BEOS, exos de manuels) et l'état de chaque case (seul, avec indices, raté, date de retour). Sans chapitre : vue d'ensemble (cases à revoir aujourd'hui, maîtrise par chapitre, points faibles). Avec un chapitre : chaque entrée, son identifiant et ses cases. À lire avant de proposer des exos ou une séance, et avant log_exos.",
-      inputSchema: z.object({ chapitre: CHAPTER_FIELD.optional(), matiere: SUBJECT_HINT }),
+      inputSchema: z.object({
+        chapitre: CHAPTER_FIELD.optional(),
+        matiere: SUBJECT_HINT,
+        recherche: z.string().max(120).optional().describe("avec un chapitre : filtre ses entrées (tous les mots : concours, année, filière, mot-clé — « centrale 2024 », « mp nilpotent »). Sans elle, au plus 25 entrées jamais faites par source."),
+      }),
     },
-    async ({ chapitre, matiere }) => {
+    async ({ chapitre, matiere, recherche }) => {
       const user_id = await ownerId();
       if (!user_id) return text(NO_OWNER);
       try {
-        const [notes, attemptsRow] = await Promise.all([readChapterNotes(user_id), collectionStore(user_id, "attempts").read()]);
+        const [notes, attemptsRow] = await Promise.all([readExoCatalogue(user_id), collectionStore(user_id, "attempts").read()]);
         const attempts = normalizeAttempts(attemptsRow?.items);
         const today = new Date().toLocaleDateString("en-CA");
         if (!chapitre) return text(describeExosOverview(notes, attempts, today));
         const found = findChapter(chapitre, matiere);
         if (!found.ok) return text(`Erreur : ${found.error}`);
-        return text(describeChapterExos(found.chapter, notes, attempts, today));
+        return text(describeChapterExos(found.chapter, notes, attempts, today, recherche));
       } catch (cause) {
         return text(`Erreur : ${failure(cause).error}`);
       }
@@ -472,7 +487,7 @@ const mcp = createMcpHandler((server) => {
       const found = findChapter(chapitre, matiere);
       if (!found.ok) return text(`Erreur : ${found.error}`);
       try {
-        const notes = await readChapterNotes(user_id);
+        const notes = await readExoCatalogue(user_id);
         const now = new Date();
         const today = now.toLocaleDateString("en-CA", { timeZone: "Europe/Paris" });
         const outcome = await mutateCollection(collectionStore(user_id, "attempts"), (current) => logChapterExos(current, notes, found.chapter, cases, now, today)).catch(failure);
