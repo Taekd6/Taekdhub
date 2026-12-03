@@ -802,3 +802,19 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - `a24aa08` : `docs/CONCURRENCE.md`, avec les chiffres SCEI 2026 MP (inscrits, admissibles, rang médian des intégrés par école) et les rapports de jury CCMP 2026 (écrit et oral), cités. Rapports Centrale et X pas encore lus.
 - Manuels Dropbox (Monier, Gozard, Coutens, Bechata-Devulder, Fiat, Beury) : toujours illisibles. Les liens de téléchargement passent par `*.dl.dropboxusercontent.com`, un sous-domaine aléatoire, et l'outil n'autorise pas de joker. Il faut que l'élève ajoute `*.dl.dropboxusercontent.com` dans les réglages réseau de l'environnement.
 - Pistes proposées, non faites : mode « oral blanc » (15 min de préparation chronométrée, grille d'auto-évaluation tirée du rapport CCMP), filtre « incontournable / oral d'origine » dans l'écran Exos, file « bases de sup » d'après les faiblesses citées par le jury.
+
+### 2026-12-03 (soir) — Pièges qui reviennent, informatique (branche `claude/pensive-darwin-1jbqyu`)
+- Demande : « Fais ce qui te semble être fait, dans toutes les matières, y compris celles laissées de côté », puis « attention à ne pas surcharger le visuel, il doit être simple à utiliser ».
+- `2ebd322` : pièges qui reviennent (`lib/error-patterns.ts`). Chaque erreur du carnet est rapprochée d'une famille de pièges toutes matières (convergences, quantificateurs, rendement, signes, indices de boucle, temps en anglais…). Chaque famille pose une question à se poser, pas une solution. Les chapitres qui accumulent au moins 3 erreurs en 30 jours remontent aussi. Le connecteur a un nouvel outil, `get_pieges`.
+- `3e7a171` : panneau allégé. Trois lignes dépliables au plus, les chapitres qui fuient tiennent en une ligne, et le panneau est absent tant que rien ne revient.
+- `467cc01` : 31 sujets officiels d'informatique MP, rangés par chapitre par mots-clés (`scripts/annales/build_info.py`, `data/annales-info.generated.ts`) :
+  - Centrale : option 2017–2026, informatique commune 2017–2022 ;
+  - CCINP : option 2014–2026 ;
+  - Mines-Ponts : 2026 commune et option.
+  - Contenu : lien officiel et questions comptées seulement. L'informatique passe d'environ 90 à 1 486 cases dans l'écran Exos, sans nouvel écran.
+- Vérifié : tsc, eslint, 113 fichiers de tests (1 691 + 1 échec attendu), panneau et écran Exos à 390 px.
+- Reste :
+  - fusion dans `main` à faire (refusée par la sécurité de session, à valider par l'élève) ;
+  - `get_pieges` à essayer en production après fusion ;
+  - Mines-Ponts avant 2026 : pas d'URL officielle stable trouvée ;
+  - français et anglais : pas de chapitres de programme, donc rien à ranger.
