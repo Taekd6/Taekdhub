@@ -25,7 +25,12 @@ export type BundledCatalogue = ReadonlyMap<string, ExoEntry[]>;
 /** Date de référence des entrées livrées (aucune n'a de `createdAt` propre). */
 const BUNDLED_DATE = "2026-12-03T00:00:00.000Z";
 
-/** Lit la chaîne générée (data/beos-catalogue.generated.ts). Tolérant : une forme inattendue donne un catalogue vide. */
+/**
+ * Lit la chaîne générée (data/beos-catalogue.generated.ts, format v2 décrit
+ * dans scripts/beos/emit.mjs). Tolérant : une forme inattendue donne un
+ * catalogue vide, une entrée illisible est ignorée. Les entrées objet (ancien
+ * format) passent par la normalisation complète.
+ */
 export function parseBundledCatalogue(json: string): BundledCatalogue {
   let raw: unknown;
   try {
@@ -33,38 +38,46 @@ export function parseBundledCatalogue(json: string): BundledCatalogue {
   } catch {
     return new Map();
   }
-  const chapters = typeof raw === "object" && raw !== null ? (raw as { chapters?: unknown }).chapters : null;
   const out = new Map<string, ExoEntry[]>();
+  if (typeof raw !== "object" || raw === null) return out;
+  const { chapters, dict } = raw as { chapters?: unknown; dict?: unknown };
   if (typeof chapters !== "object" || chapters === null) return out;
+  const words = Array.isArray(dict) ? dict.map((word) => (typeof word === "string" ? word : "")) : [];
   for (const [chapterId, list] of Object.entries(chapters)) {
     if (!PROGRAMME_BY_ID.has(chapterId) || !Array.isArray(list)) continue;
-    // Données produites par scripts/beos, déjà propres : contrôle léger (≈ 3× plus rapide que
-    // normalizeExoEntries sur 12 000 entrées) ; une entrée qui ne colle pas passe par la normalisation complète.
     const entries: ExoEntry[] = [];
     for (const item of list) {
-      if (isBundledShape(item)) entries.push({ ...item, questions: [], createdAt: BUNDLED_DATE });
-      else entries.push(...normalizeExoEntries([item], BUNDLED_DATE));
+      if (Array.isArray(item)) {
+        const entry = unpackEntry(item, words);
+        if (entry) entries.push(entry);
+      } else entries.push(...normalizeExoEntries([item], BUNDLED_DATE));
     }
     if (entries.length) out.set(chapterId, entries);
   }
   return out;
 }
 
-function isBundledShape(item: unknown): item is Omit<ExoEntry, "questions" | "createdAt"> {
-  if (typeof item !== "object" || item === null) return false;
-  const entry = item as Record<string, unknown>;
-  return (
-    entry.source === "beos" &&
-    typeof entry.id === "string" &&
-    typeof entry.titre === "string" &&
-    entry.titre.length > 0 &&
-    entry.titre.length <= 160 &&
-    typeof entry.url === "string" &&
-    /^https:\/\/beos\.prepas\.org\/sujet\.php\?id=\d+$/.test(entry.url) &&
-    (entry.detail === undefined || (typeof entry.detail === "string" && entry.detail.length <= 200)) &&
-    (entry.concours === undefined || (typeof entry.concours === "string" && entry.concours.length <= 60)) &&
-    (entry.annee === undefined || (typeof entry.annee === "number" && entry.annee >= 1990 && entry.annee <= 2100))
-  );
+/** `[n, concours, annee, titre, début du détail, suite?]` → entrée ; `null` si un champ cloche. */
+function unpackEntry(item: unknown[], words: string[]): ExoEntry | null {
+  const [n, c, annee, rest, d, suite] = item;
+  if (!Number.isInteger(n) || (n as number) <= 0 || typeof rest !== "string" || !rest) return null;
+  const concours = typeof c === "number" && c >= 0 ? words[c] || undefined : undefined;
+  const titre = concours ? `${concours} · ${rest}` : rest;
+  const head = typeof d === "number" && d >= 0 ? words[d] || undefined : undefined;
+  const detail = head && typeof suite === "string" && suite ? `${head} · ${suite}` : head;
+  if (titre.length > 160 || (detail?.length ?? 0) > 200) return null;
+  const entry: ExoEntry = {
+    id: `beos-${n}`,
+    source: "beos",
+    titre,
+    url: `https://beos.prepas.org/sujet.php?id=${n}`,
+    questions: [],
+    createdAt: BUNDLED_DATE,
+  };
+  if (detail) entry.detail = detail;
+  if (concours) entry.concours = concours;
+  if (typeof annee === "number" && annee >= 1990 && annee <= 2100) entry.annee = annee;
+  return entry;
 }
 
 const bare = (url: string | undefined) => (url ? url.replace(/#.*$/, "").replace(/\/+$/, "").toLowerCase() : "");

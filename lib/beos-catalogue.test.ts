@@ -24,6 +24,17 @@ describe("catalogue BEOS livré — le fichier généré", () => {
         expect((entry.detail ?? "").length).toBeLessThanOrEqual(200);
       }
   });
+  it("format compact : lien, identifiant, concours et détail reconstruits ; une ligne abîmée est ignorée", () => {
+    const json = JSON.stringify({
+      v: 2,
+      dict: ["CCINP", "Mathématiques · Exercice"],
+      chapters: { "m2-reduction": [[87, 0, 2012, "MP 2012 · Réduction", 1, "rangé d'après l'énoncé"], [88, -1, 0, "Sans concours", -1], ["x", 0, 2012, "abîmée", 1], [89, 0, 2012, "", 1]] },
+    });
+    const list = parseBundledCatalogue(json).get("m2-reduction")!;
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({ id: "beos-87", source: "beos", url: "https://beos.prepas.org/sujet.php?id=87", titre: "CCINP · MP 2012 · Réduction", concours: "CCINP", annee: 2012, detail: "Mathématiques · Exercice · rangé d'après l'énoncé" });
+    expect(list[1]).toEqual({ id: "beos-88", source: "beos", titre: "Sans concours", url: "https://beos.prepas.org/sujet.php?id=88", questions: [], createdAt: "2026-12-03T00:00:00.000Z" });
+  });
   it("une chaîne illisible donne un catalogue vide, sans lever", () => {
     expect(parseBundledCatalogue("{{{").size).toBe(0);
     expect(parseBundledCatalogue('{"chapters":{"inconnu":[{"source":"beos","titre":"x"}]}}').size).toBe(0);

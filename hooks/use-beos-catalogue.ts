@@ -28,11 +28,18 @@ export function useBeosCatalogue(): BundledCatalogue | null {
   useEffect(() => {
     if (loaded) return;
     let alive = true;
-    void load().then((value) => {
-      if (alive) setCatalogue(value);
-    });
+    // Après le premier affichage, quand le navigateur souffle (au plus tard 1,5 s) :
+    // l'écran montre d'abord le catalogue de l'élève, les oraux arrivent ensuite.
+    const start = () =>
+      void load().then((value) => {
+        if (alive) setCatalogue(value);
+      });
+    const idle = typeof window.requestIdleCallback === "function";
+    const handle = idle ? window.requestIdleCallback(start, { timeout: 1500 }) : window.setTimeout(start, 200);
     return () => {
       alive = false;
+      if (idle) window.cancelIdleCallback(handle);
+      else window.clearTimeout(handle);
     };
   }, []);
   return catalogue;
