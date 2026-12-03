@@ -751,3 +751,17 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - Mesures après `8b8df85` (CPU ×4) : la page « Réduction » sur téléphone passe de 139 000 à 11 800 px. Tâches longues : `/exos` 1,3–1,6 s (évaluation du morceau BEOS et rendu ; ≈ 150 ms de calcul pur dans Node) ; `/dashboard` 2,5 s au tout premier lancement (recompression unique), puis 0,35 s.
 - Vérifié : tsc, eslint, 111 fichiers de tests (1 660 réussis + 1 échec attendu), `pnpm build`, captures Playwright à 1 180 et 390 px (aucun débordement horizontal). NON vérifié : iPad réel, production, connecteur appelé de bout en bout depuis claude.ai (le code n'est pas déployé). Pas de PR, pas de fusion, pas de déploiement : attendre le « fusionne » de l'élève.
 - Pistes : charger le morceau BEOS en tâche de fond après le premier affichage ; relire un échantillon des classements « d'après l'énoncé ».
+
+### 2026-12-03 (suite) — Exos plus rapide, classement BEOS relu (branche `claude/pensive-darwin-1jbqyu`, NON fusionnée)
+- Demande de l'élève : « fais tout ce qui te semble intéressant ». Sans son « fusionne », rien n'est fusionné ni déployé.
+- `2e7cdff` (perf) : format compact pour le catalogue BEOS (v2, décrit dans `scripts/beos/emit.mjs`). Le numéro BEOS suffit à reconstruire l'id, le lien et la source ; le concours et le début du détail passent dans un dictionnaire. Contenu vérifié identique entrée par entrée. Taille : 3,2 → 1,05 Mo (réseau : 284 → 173 Ko). Le chargement attend que le navigateur soit libre (`requestIdleCallback`, 1,5 s au plus). Mesure sur `/exos` (CPU ×4, médiane de 5 passages, même banc avant et après) : tâches bloquantes 1 119 → 799 ms, premier affichage 208 → 144 ms. Sur `/exos/m2-reduction` : 650 → 458 ms.
+- CORRECTION de la section précédente : le classement « d'après l'énoncé » se trompait sur ≈ 37 % des cas (contrôle d'un échantillon, puis relecture complète). Exemples : un exo d'anneaux en Réduction, la connexité de O(n) en Probas, une couche anti-reflet en Machines thermiques. Le mot-clé large « Analyse » envoyait aussi tout en Dérivabilité.
+- `9cedb84` (données) : relecture un par un, énoncé en main, de `scripts/beos/relecture.txt`. Bilan :
+  - 526 oraux rangés d'après l'énoncé : 196 corrigés ;
+  - 237 rangés par un mot-clé large : 106 corrigés ;
+  - 150 non rangés : 102 rangés.
+
+  Sont écartés : sciences de l'ingénieur, compilations, énoncés absents. `build.mjs` applique la relecture, qui prime sur les règles, et la régénération redonne exactement le fichier livré. Il reste 48 oraux écartés (fichier joint seul, TIPE, SII).
+- `2a87da8` (données) : `p1-machines` désigne les Machines THERMIQUES. La conversion électrique y avait été rangée à tort ; elle va désormais en Induction (moteurs, ferromagnétisme) ou en Circuits (onduleur, hacheur). Les plus courts chemins vont dans `i-graphes`, pas dans `o-graphes` (arbres couvrants). La règle « Liste » envoie maintenant vers Python, et non plus OCaml (4 sujets PT).
+- Catalogue livré : 11 985 entrées, soit 7 590 oraux nouveaux. Sur un échantillon de 40 oraux rangés par leurs mots-clés : 1 faux (corrigé, règle « Liste »), et quelques chapitres secondaires manquants (ex. « Forces pressantes » sans Statique des fluides).
+- Vérifié : tsc, eslint, 111 fichiers de tests (1 661 réussis + 1 échec attendu), build, mesures Playwright. NON vérifié : iPad réel, production.
