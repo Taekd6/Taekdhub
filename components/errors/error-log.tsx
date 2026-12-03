@@ -192,9 +192,7 @@ export function ErrorLog() {
         {/* CE QUI REVIENT — une tuile collante à droite sur grand écran, sous
             la liste sur téléphone (l'action d'abord). */}
         <aside aria-label="Ce qui revient" className="h-fit space-y-4 lg:sticky lg:top-[calc(var(--nav-h)+1.5rem)]">
-          <div className="surface p-6">
-            <RecurringPitfalls errors={errors} subject={subject === "all" ? null : subject} />
-          </div>
+          <RecurringPitfalls errors={errors} subject={subject === "all" ? null : subject} />
           <div className="surface p-6">
             <ErrorStats errors={errors} subject={subject === "all" ? null : subject} period={period} onPeriod={setPeriod} />
           </div>
