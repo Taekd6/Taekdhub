@@ -654,6 +654,69 @@ const mcp = createMcpHandler((server) => {
   );
 }, { instructions: SERVER_INSTRUCTIONS });
 
+/**
+ * FLUX D'ÉCOUTE. Le client peut ouvrir un `subscriptions/listen` : un flux
+ * SSE qui attend des avis de changement (liste d'outils, ressources). Ce
+ * serveur n'en publie jamais, et le SDK garde pourtant le flux ouvert
+ * indéfiniment — jusqu'à ce que Vercel tue la fonction à `maxDuration`,
+ * ce qui remplissait les journaux de « Task timed out after 60 seconds »
+ * (une par minute de conversation). On le ferme nous-mêmes un peu avant :
+ * le client se reconnecte comme il le faisait déjà, mais sans erreur.
+ */
+const LISTEN_MAX_MS = 50_000;
+
+async function isListen(req: Request): Promise<boolean> {
+  if (req.method !== "POST" || !(req.headers.get("content-type") || "").includes("application/json")) return false;
+  try {
+    const body: unknown = await req.clone().json();
+    return !!body && typeof body === "object" && (body as { method?: unknown }).method === "subscriptions/listen";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Recopie le corps du flux et le ferme au bout de `ms`. Annuler la lecture
+ * déclenche le `cancel()` du SDK, qui désabonne l'écouteur et arrête les
+ * battements « keepalive ». (Passer un signal d'abandon à une copie de la
+ * requête ne suffit pas : undici ne le suit que par référence faible, et il
+ * se perd.)
+ */
+function closeAfter(res: Response, ms: number): Response {
+  if (!res.body) return res;
+  const reader = res.body.getReader();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      timer = setTimeout(() => {
+        reader.cancel().catch(() => {});
+        try {
+          controller.close();
+        } catch {}
+      }, ms);
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          clearTimeout(timer);
+          controller.close();
+        } else controller.enqueue(value);
+      } catch {
+        clearTimeout(timer);
+        try {
+          controller.close();
+        } catch {}
+      }
+    },
+    cancel(reason) {
+      clearTimeout(timer);
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, { status: res.status, headers: res.headers });
+}
+
 async function guarded(req: Request) {
   const secret = process.env.MCP_SECRET;
   // Clé dans le chemin : /api/mcp/<clé>
@@ -661,7 +724,9 @@ async function guarded(req: Request) {
   if (!isMcpKeyValid(key, secret)) {
     return new Response("Unauthorized", { status: 401 });
   }
-  return mcp(req);
+  const listen = await isListen(req);
+  const res = await mcp(req);
+  return listen ? closeAfter(res, LISTEN_MAX_MS) : res;
 }
 
 export const maxDuration = 60;
