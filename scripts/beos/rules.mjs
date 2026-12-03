@@ -90,7 +90,8 @@ export const INFO = [
   [/recursiv|diviser pour regner/, "i-recursivite"],
   [/sql|bases? de donnees|requete/, "i-sql"],
   [/jeux|minimax|apprentissage|k-moyennes|knn|plus proches voisins|ia$/, "i-ia-jeux"],
-  [/ocaml|caml|types?$|listes?$/, "o-ocaml"],
+  [/ocaml|caml/, "o-ocaml"],
+  [/listes?$/, "i-python-complexite"], // « Liste » seul : sujets PT, donc Python
   [/python|complexite|algorithmique|algorithme|tp algo|invariant|informatique|maple|mathematica|calcul formel|scilab/, "i-python-complexite"],
 ];
 // Mots VAGUES → chapitre par défaut, utilisé seulement si rien de précis.

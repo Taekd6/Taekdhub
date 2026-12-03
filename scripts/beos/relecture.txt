@@ -13,7 +13,7 @@
 395 m2-groupes-anneaux
 399 m2-algebre-lineaire
 400 p1-mecanique-point,p2-maxwell
-411 p1-machines
+411 p1-induction
 426 m1-limites-continuite
 448 m2-euclidiens
 466 m2-suites-fonctions
@@ -27,7 +27,7 @@
 965 p2-optique-ondulatoire
 970 p1-solide
 974 -
-975 p1-machines
+975 p1-circuits
 1051 p1-solide
 1065 m1-fonctions
 1075 p2-optique-ondulatoire
@@ -62,6 +62,7 @@
 1739 p1-solide
 1793 p2-diffusion
 1832 m1-polynomes
+1857 p1-induction
 1860 m1-polynomes
 1867 m1-reels-suites
 2088 p2-electrostatique
@@ -131,7 +132,7 @@
 3272 m2-integration
 3281 m2-reduction
 3283 m1-applications-lineaires
-3305 p1-machines
+3305 p1-circuits
 3308 p2-maxwell
 3313 m2-equadiff
 3315 p1-mecanique-point
@@ -234,7 +235,7 @@
 5276 p2-electronique
 5371 m2-probas
 5389 m2-calcul-diff
-5393 p1-machines
+5393 p1-induction
 5396 m2-algebre-lineaire
 5432 p1-mecanique-point
 5438 m1-integration
@@ -285,7 +286,7 @@
 6427 m1-reels-suites
 6435 m1-matrices
 6468 m1-matrices
-6517 p1-machines
+6517 p1-induction
 6540 p1-mecanique-point
 6543 p1-mecanique-point
 6546 m1-limites-continuite
@@ -300,7 +301,7 @@
 6669 m1-integration,m2-algebre-lineaire
 6678 m2-suites-fonctions
 6679 m2-evn
-6734 p1-machines
+6734 p1-circuits
 6750 m2-groupes-anneaux
 6773 m1-matrices
 6784 m1-fonctions
@@ -341,10 +342,10 @@
 7431 m2-euclidiens,m2-probas
 7444 m1-reels-suites
 7456 m1-reels-suites
-7460 o-graphes
+7460 i-graphes
 7465 m2-reduction
 7489 m2-reduction,m2-equadiff
-7492 o-graphes
+7492 i-graphes
 7497 m2-series-compl,m2-reduction
 7507 m2-series-entieres
 7559 m2-reduction,m2-series-entieres
@@ -360,7 +361,7 @@
 7663 m2-euclidiens
 7734 m2-integration,m2-reduction
 7740 m2-series-entieres
-7749 p1-machines
+7749 p1-induction
 7787 p1-mecanique-point
 7806 m2-suites-fonctions
 7929 p2-ondes-em
@@ -379,7 +380,7 @@
 8051 -
 8090 p2-magnetostatique
 8111 m2-euclidiens
-8171 o-logique,o-graphes
+8171 o-logique,i-graphes
 8187 p1-sinusoidal
 8213 p1-induction
 8281 p1-magnetisme
