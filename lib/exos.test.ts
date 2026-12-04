@@ -27,7 +27,7 @@ import {
   type ExoEntry,
   type ExoStatus,
 } from "@/lib/exos";
-import { addChapterExos, addRedoTasks, describeChapterExos, describeExosOverview, logChapterExos, missedFollowUps } from "@/lib/mcp-exos";
+import { addChapterExos, addRedoCardsTo, describeChapterExos, describeExosOverview, logChapterExos, missedFollowUps } from "@/lib/mcp-exos";
 import { PROGRAMME_BY_ID } from "@/lib/programme-data";
 
 const evn = PROGRAMME_BY_ID.get("m2-evn")!;
@@ -281,26 +281,27 @@ describe("log_exos depuis la conversation — un raté a les mêmes suites que s
     expect(logged.value.logged[0]).toMatch(/Raté \(χ_u non scindé\)/);
   });
 
-  it("piège → carnet d'erreurs ; une seule tâche « Refaire » par sujet, datée au retour (3 j)", () => {
+  it("piège → carnet d'erreurs ; une seule fiche « quelle idée t'a manqué ? » par sujet, plus de tâche", () => {
     const logged = logChapterExos([], notes, reduction, [{ exo: "CCINP Maths 1 · MP 2025", questions: ["1", "2"], statut: "rate", piege: "χ_u non scindé" }], NOW, "2026-11-20");
     if (!logged.ok) throw new Error(logged.error);
-    const follow = missedFollowUps(reduction, logged.value.missed, "2026-11-20");
+    const follow = missedFollowUps(reduction, logged.value.missed, "2026-11-20", NOW.toISOString());
     expect(follow.errors).toHaveLength(2);
     expect(follow.errors[0].description).toBe("CCINP Maths 1 · MP 2025 · Q1 : χ_u non scindé");
-    expect(follow.tasks).toHaveLength(1);
-    expect(follow.tasks[0]).toMatchObject({ title: "Refaire : CCINP Maths 1 · MP 2025 · Q1, Q2", dueDate: "2026-11-23" });
-    expect(follow.tasks[0].note).toMatch(/wikiprepa/);
-    const first = addRedoTasks([], reduction, follow.tasks, NOW);
+    expect(follow.cards).toHaveLength(1);
+    expect(follow.cards[0].text).toMatch(/^Exo raté — CCINP Maths 1 · MP 2025 · Q1, Q2 .*quelle idée t'a manqué \?$/);
+    expect(follow.cards[0].answer).toMatch(/^χ_u non scindé\nCorrigé : .*wikiprepa/);
+    expect(follow.cards[0]).toMatchObject({ subject: reduction.subject, kind: "à revoir", doneAt: null });
+    const first = addRedoCardsTo([], follow.cards);
     expect(first.value).toBe(1);
-    expect(first.items[0]).toMatchObject({ kind: "exercices", subject: reduction.subject, status: "à faire" });
-    expect(addRedoTasks(first.items, reduction, follow.tasks, NOW).value).toBe(0);
+    expect(addRedoCardsTo(first.items, follow.cards).value).toBe(0);
   });
 
-  it("sans piège, pas d'erreur inventée, mais la tâche reste", () => {
+  it("sans piège, pas d'erreur inventée, mais la fiche renvoie au corrigé", () => {
     const logged = logChapterExos([], notes, reduction, [{ exo: "CCINP Maths 1 · MP 2025", questions: ["4"], statut: "rate" }], NOW, "2026-11-20");
     if (!logged.ok) throw new Error(logged.error);
-    const follow = missedFollowUps(reduction, logged.value.missed, "2026-11-20");
+    const follow = missedFollowUps(reduction, logged.value.missed, "2026-11-20", NOW.toISOString());
     expect(follow.errors).toEqual([]);
-    expect(follow.tasks).toHaveLength(1);
+    expect(follow.cards).toHaveLength(1);
+    expect(follow.cards[0].answer).toMatch(/relis le corrigé/);
   });
 });

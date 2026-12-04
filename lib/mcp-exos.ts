@@ -1,7 +1,6 @@
 import { normalizeAttempts, type ExerciseAttempt } from "@/lib/attempts";
 import { notesFor, setChapterExos, type ChapterNotes } from "@/lib/chapter-notes";
 import {
-  addDays,
   addExos,
   attemptForGrade,
   catalogueChapters,
@@ -12,15 +11,14 @@ import {
   EXO_SOURCE_LABEL,
   EXO_STATUS_LABEL,
   findExo,
-  intervalFor,
   weakChapters,
   type ExoEntry,
   type ExoStatus,
   type NewExo,
 } from "@/lib/exos";
 import type { ProgrammeChapter } from "@/lib/programme-data";
-import { normalizeWorkItem, type WorkItem } from "@/lib/storage";
-import { createWorkItem } from "@/lib/work-items";
+import { normalizeReviewItem, type ReviewItem } from "@/lib/storage";
+import { addRedoCards, redoCard } from "@/lib/redo-cards";
 import type { NewChapterError } from "@/lib/mcp-chapter-notes";
 
 /**
@@ -153,39 +151,29 @@ export function logChapterExos(currentAttempts: unknown, notes: ChapterNotes[], 
  * l'écran Exos (hooks/use-exos.ts#grade), pour que l'échec ne se perde pas
  * quel que soit l'endroit où il est noté :
  *   - le piège, s'il est dit, part dans le carnet d'erreurs du chapitre ;
- *   - une tâche « Refaire : … » est datée au jour du retour (3 jours), une
- *     seule par entrée même si plusieurs questions sont ratées.
+ *   - une fiche « quelle idée t'a manqué ? » (lib/redo-cards.ts) part dans
+ *     « À revoir », une seule par entrée même si plusieurs questions sont
+ *     ratées. Plus de tâche « Refaire » : trop lourd à tenir (2026-12-04).
  */
-export function missedFollowUps(chapter: ProgrammeChapter, missed: MissedCase[], today: string): { errors: NewChapterError[]; tasks: { title: string; dueDate: string; note: string }[] } {
+export function missedFollowUps(chapter: ProgrammeChapter, missed: MissedCase[], today: string, createdAt: string): { errors: NewChapterError[]; cards: ReviewItem[] } {
   const errors: NewChapterError[] = [];
   const byEntry = new Map<string, { entry: ExoEntry; questions: string[]; pieges: string[] }>();
   for (const { entry, question, piege } of missed) {
     if (piege) errors.push({ description: `${question ? `${entry.titre} · Q${question}` : entry.titre} : ${piege}`.slice(0, 200), type: "méthode", source: "exercice", date: today });
     const group = byEntry.get(entry.id) ?? { entry, questions: [], pieges: [] };
     if (question) group.questions.push(`Q${question}`);
-    if (piege) group.pieges.push(piege);
+    if (piege && !group.pieges.includes(piege)) group.pieges.push(piege);
     byEntry.set(entry.id, group);
   }
-  const dueDate = addDays(today, intervalFor("rate", 0));
-  const tasks = [...byEntry.values()].map(({ entry, questions, pieges }) => ({
-    title: `Refaire : ${entry.titre}${questions.length ? ` · ${questions.join(", ")}` : ""}`.slice(0, 120),
-    dueDate,
-    note: [chapter.title, entry.url ?? null, entry.page ? `Manuel ${entry.page}` : null, ...pieges.map((piege) => `Piège : ${piege}`)].filter(Boolean).join("\n"),
-  }));
-  return { errors, tasks };
+  const cards = [...byEntry.values()].map(({ entry, questions, pieges }) =>
+    redoCard({ subject: chapter.subject, label: `${entry.titre}${questions.length ? ` · ${questions.join(", ")}` : ""}`, chapterTitle: chapter.title, pieges, url: entry.url ?? null, page: entry.page ?? null, createdAt })
+  );
+  return { errors, cards };
 }
 
-/** Ajoute les tâches « Refaire » à la liste des travaux, sans doublon (même titre, même jour, encore à faire). */
-export function addRedoTasks(current: unknown, chapter: ProgrammeChapter, tasks: { title: string; dueDate: string; note: string }[], now: Date): { ok: true; items: WorkItem[]; value: number } {
-  const items = (Array.isArray(current) ? current : []).map(normalizeWorkItem);
-  const taken = new Set(items.filter((item) => item.status !== "abandonné").map((item) => `${item.title}|${item.dueDate}`));
-  let added = 0;
-  for (const task of tasks) {
-    if (taken.has(`${task.title}|${task.dueDate}`)) continue;
-    const item = createWorkItem({ title: task.title, kind: "exercices", subject: chapter.subject, estimatedMinutes: 20, dueDate: task.dueDate }, now);
-    items.push({ ...item, note: task.note });
-    taken.add(`${task.title}|${task.dueDate}`);
-    added += 1;
-  }
-  return { ok: true, items, value: added };
+/** Ajoute les fiches « Exo raté » à la collection `reviewItems`, sans doublon. */
+export function addRedoCardsTo(current: unknown, cards: ReviewItem[]): { ok: true; items: ReviewItem[]; value: number } {
+  const items = (Array.isArray(current) ? current : []).map(normalizeReviewItem).filter((item): item is ReviewItem => item !== null);
+  const result = addRedoCards(items, cards);
+  return { ok: true, items: result.items, value: result.added };
 }

@@ -14,19 +14,18 @@ import {
   caseStates,
   catalogueChapters,
   exoFromUrl,
-  intervalFor,
   lastAttemptOf,
   undoLastAttempt,
   withoutFollowUps,
   withQuestion,
-  addDays,
   type CatalogueChapter,
   type ExoEntry,
   type ExoStatus,
   type NewExo,
 } from "@/lib/exos";
 import type { ProgrammeChapter } from "@/lib/programme-data";
-import { abandonWorkItem, createWorkItem } from "@/lib/work-items";
+import { abandonWorkItem } from "@/lib/work-items";
+import { addRedoCards, isRedoCardOf, redoCard } from "@/lib/redo-cards";
 
 /**
  * Fusion + découpage par chapitre, mémorisés pour TOUT l'onglet : plusieurs
@@ -54,12 +53,12 @@ export function localToday(): string {
  * Cocher « Raté » fait aussi deux choses, pour que l'échec ne se perde pas :
  *   - le piège noté va dans le carnet d'erreurs du chapitre (onglet Erreurs,
  *     PDF, et les cartes Anki que Claude en tire) ;
- *   - une tâche « Refaire : … » est planifiée au jour du retour : elle part
- *     dans Rappels par le raccourci de l'élève.
+ *   - une fiche « quelle idée t'a manqué ? » part dans « À revoir »
+ *     (lib/redo-cards.ts) — plus de tâche « Refaire » (2026-12-04).
  */
 export function useExos() {
   const data = usePrepahubData();
-  const { chapterNotes, attempts, errors, workItems, saveAttempts, saveChapterNotes, saveErrors, saveWorkItems, ready } = data;
+  const { chapterNotes, attempts, errors, workItems, reviewItems, saveAttempts, saveChapterNotes, saveErrors, saveWorkItems, saveReviewItems, ready } = data;
   const today = localToday();
   // Catalogue AFFICHÉ = celui de l'élève + les oraux BEOS livrés (lib/beos-catalogue.ts).
   // Les écritures ci-dessous partent toujours de `chapterNotes` seul : rien de livré n'est recopié dans ses données.
@@ -79,14 +78,13 @@ export function useExos() {
           const error = createErrorEntry({ subject: chapter.subject, source: "exercice", type: "méthode", description: `${label} : ${note.trim()}`.slice(0, 200) }, now);
           if (error) saveErrors([{ ...error, programmeChapterId: chapter.id }, ...errors]);
         }
-        const due = addDays(day, intervalFor("rate", 0));
-        const task = createWorkItem({ title: `Refaire : ${label}`.slice(0, 120), kind: "exercices", subject: chapter.subject, estimatedMinutes: 20, dueDate: due }, now);
-        const linkNote = [chapter.title, entry.url ? entry.url : null, entry.page ? `Manuel ${entry.page}` : null, note?.trim() ? `Piège : ${note.trim()}` : null].filter(Boolean).join("\n");
-        saveWorkItems([...workItems, { ...task, note: linkNote }]);
+        // Plus de tâche « Refaire » (trop lourd à tenir) : une fiche « quelle idée t'a manqué ? » (lib/redo-cards.ts).
+        const card = redoCard({ subject: chapter.subject, label, chapterTitle: chapter.title, pieges: note?.trim() ? [note.trim()] : [], url: entry.url ?? null, page: entry.page ?? null, createdAt: attempt.createdAt });
+        saveReviewItems(addRedoCards(reviewItems, [card]).items);
       }
       return attempt;
     },
-    [attempts, errors, workItems, saveAttempts, saveErrors, saveWorkItems]
+    [attempts, errors, reviewItems, saveAttempts, saveErrors, saveReviewItems]
   );
 
   const undo = useCallback(
@@ -99,8 +97,9 @@ export function useExos() {
       const kept = withoutFollowUps(last, workItems, errors);
       if (kept.abandon.length) saveWorkItems(kept.abandon.reduce((items, id) => abandonWorkItem(items, id), workItems));
       if (kept.errors.length !== errors.length) saveErrors(kept.errors);
+      if (last.result === "échec" && reviewItems.some((item) => isRedoCardOf(item, last.createdAt))) saveReviewItems(reviewItems.filter((item) => !isRedoCardOf(item, last.createdAt)));
     },
-    [attempts, workItems, errors, saveAttempts, saveWorkItems, saveErrors]
+    [attempts, workItems, errors, reviewItems, saveAttempts, saveWorkItems, saveErrors, saveReviewItems]
   );
 
   /** Ajoute des entrées au catalogue d'un chapitre (lien collé ou saisie). Renvoie l'entrée touchée. */

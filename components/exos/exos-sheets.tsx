@@ -130,7 +130,7 @@ export function GradeSheet({
       </label>
       <input id="x-grade-note" className="x-field" value={note} onChange={(event) => setNote(event.target.value)} maxLength={200} placeholder="ex. supposé la dimension finie sans le dire" />
       <p className="x-meta" style={{ marginTop: 10 }}>
-        Raté : la case revient dans ta séance, le piège va dans le carnet d&apos;erreurs du chapitre et une tâche « Refaire » part dans Rappels.
+        Raté : la case revient dans ta séance, le piège va dans le carnet d&apos;erreurs du chapitre et devient une fiche « quelle idée t&apos;a manqué ? » dans À revoir.
       </p>
       {state && (
         <button type="button" className="x-btn tint sm" style={{ marginTop: 12 }} onClick={onUndo}>
