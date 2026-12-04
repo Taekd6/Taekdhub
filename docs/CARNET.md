@@ -802,3 +802,10 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - `a24aa08` : `docs/CONCURRENCE.md`, avec les chiffres SCEI 2026 MP (inscrits, admissibles, rang médian des intégrés par école) et les rapports de jury CCMP 2026 (écrit et oral), cités. Rapports Centrale et X pas encore lus.
 - Manuels Dropbox (Monier, Gozard, Coutens, Bechata-Devulder, Fiat, Beury) : toujours illisibles. Les liens de téléchargement passent par `*.dl.dropboxusercontent.com`, un sous-domaine aléatoire, et l'outil n'autorise pas de joker. Il faut que l'élève ajoute `*.dl.dropboxusercontent.com` dans les réglages réseau de l'environnement.
 - Pistes proposées, non faites : mode « oral blanc » (15 min de préparation chronométrée, grille d'auto-évaluation tirée du rapport CCMP), filtre « incontournable / oral d'origine » dans l'écran Exos, file « bases de sup » d'après les faiblesses citées par le jury.
+
+### 2026-12-04 — Exo raté → fiche de révision au lieu de « Refaire » (branche `claude/refaire-en-cartes`)
+- Demande de l'élève : refaire un exo 3 jours après un échec est irréaliste (« pas le temps, trop compliqué »).
+- `3d7da5e` : `lib/redo-cards.ts` (+ tests). Un raté (écran Exos ou `log_exos`) crée une fiche `reviewItems` « Exo raté — … : quelle idée t'a manqué ? », verso = piège + lien du corrigé ; plus de tâche « Refaire ». Annuler le raté retire la fiche. `components/redo-converter.tsx` (dans l'AppShell) convertit une fois les anciennes tâches « Refaire » ouvertes (id `redo-<id de la tâche>`) et les passe abandonnées.
+- Consignes du connecteur mises à jour (instructions serveur + description de `log_exos`).
+- Vérifié : tsc, eslint, 113 fichiers de tests (1 687 + 1 échec attendu). `next build` non vérifiable ici (Google Fonts hors liste réseau) : à confirmer par la CI.
+- NON fusionné : attendre le « fusionne ».
