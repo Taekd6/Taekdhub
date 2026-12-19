@@ -12,11 +12,14 @@ import {
   EXO_STATUS_LABEL,
   findExo,
   weakChapters,
+  type CaseState,
   type ExoEntry,
+  type ExoSource,
   type ExoStatus,
   type NewExo,
 } from "@/lib/exos";
 import type { ProgrammeChapter } from "@/lib/programme-data";
+import type { WikiPlan } from "@/lib/wikiprepa";
 import { normalizeReviewItem, type ReviewItem } from "@/lib/storage";
 import { addRedoCards, redoCard } from "@/lib/redo-cards";
 import type { NewChapterError } from "@/lib/mcp-chapter-notes";
@@ -27,22 +30,136 @@ import type { NewChapterError } from "@/lib/mcp-chapter-notes";
  * `chapterNotes` (champ `exos`), les cases cochées dans `attempts`.
  */
 
+/* ── Lecture : filtres et pages ─────────────────────────────────── */
+
+/** Taille de page par défaut et plafond, pour la liste d'un chapitre et la liste « à revoir ». */
+export const PAGE_SIZE_DEFAULT = 25;
+export const PAGE_SIZE_MAX = 100;
+
+export type ExoStatutFilter = "pas_fait" | "a_revoir" | "rate" | "tout";
+
+/** Paramètres de lecture de `get_exos` ; tous facultatifs, absents = comportement d'origine (sauf la page). */
+export interface ExoQuery {
+  recherche?: string;
+  /** « MP », « MP/MPI », « PSI »… : au moins une filière en commun. */
+  filiere?: string;
+  annee_min?: number;
+  source?: ExoSource;
+  statut?: ExoStatutFilter;
+  limite?: number;
+  page?: number;
+}
+
+export interface PageSlice<T> {
+  items: T[];
+  page: number;
+  pages: number;
+  total: number;
+  from: number;
+  to: number;
+  size: number;
+}
+
+/** Découpe en pages ; une page hors limites rend une liste vide (le texte le dit). */
+export function paginate<T>(list: T[], limite?: number, page?: number): PageSlice<T> {
+  const size = Math.min(PAGE_SIZE_MAX, Math.max(1, Math.floor(limite ?? PAGE_SIZE_DEFAULT)));
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  const current = Math.max(1, Math.floor(page ?? 1));
+  const start = (current - 1) * size;
+  const items = list.slice(start, start + size);
+  return { items, page: current, pages, total: list.length, from: items.length ? start + 1 : 0, to: start + items.length, size };
+}
+
+/** « page p/n — page suivante : page=p+1 » quand il y a une suite ; signale une page hors limites. */
+function pageFooter(slice: PageSlice<unknown>): string | null {
+  if (slice.page > slice.pages) return `Page ${slice.page} hors limites : ${slice.pages} page(s) de ${slice.size}. Reprends à page=1.`;
+  if (slice.page < slice.pages) return `page ${slice.page}/${slice.pages} — page suivante : page=${slice.page + 1} (mêmes autres paramètres)`;
+  return null;
+}
+
 const pct = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)} %`);
 
-/** Vue d'ensemble : chapitres, cases dues, points faibles. */
-export function describeExosOverview(notes: ChapterNotes[], attempts: ExerciseAttempt[], today: string): string {
+const fold = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+/** Mots d'une chaîne, sans accents ni ponctuation : « Centrale-Supélec · MP/MPI 2024 » → centrale, supelec, mp, mpi, 2024. */
+const tokens = (text: string) => fold(text).split(/[^a-z0-9]+/).filter(Boolean);
+
+const KNOWN_FILIERES = new Set(["MP", "MPI", "PC", "PSI", "PT", "TSI", "MP2I", "MPSI", "PCSI", "PTSI", "BCPST", "TPC", "ATS"]);
+
+/** Filières lues dans le titre (le concours « Banque PT » retiré, il n'en est pas une). */
+export function entryFilieres(entry: ExoEntry): Set<string> {
+  let titre = entry.titre;
+  if (entry.concours) titre = titre.split(entry.concours).join(" ");
+  titre = titre.replace(/Banque\s+PT/gi, " ");
+  return new Set(titre.toUpperCase().split(/[^A-Z0-9]+/).filter((word) => KNOWN_FILIERES.has(word)));
+}
+
+/** Année de l'entrée : son champ, sinon la première année lue dans le titre. */
+export function entryYear(entry: ExoEntry): number | null {
+  if (entry.annee) return entry.annee;
+  const match = /\b(19[89]\d|20\d\d)\b/.exec(entry.titre);
+  return match ? Number(match[1]) : null;
+}
+
+/** « MP », « mp/mpi », « MP, PSI » → filières reconnues (les inconnues gardées telles quelles). */
+function parseFilieres(input: string): Set<string> {
+  return new Set(input.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean));
+}
+
+/** Le texte où cherche `recherche` : tout ce qui est affiché sur la ligne de l'entrée (titre, détail, concours, année, source, identifiant). */
+function searchTokens(entry: ExoEntry): string[] {
+  return tokens(`${entry.titre} ${entry.detail ?? ""} ${entry.concours ?? ""} ${entry.annee ?? ""} ${EXO_SOURCE_LABEL[entry.source]} ${entry.id}`);
+}
+
+/**
+ * Concours et année quand le titre ne les dit pas : sans eux, une entrée
+ * trouvée par `recherche` (« centrale ») semblait n'avoir aucun rapport.
+ */
+function hiddenMeta(entry: ExoEntry): string | null {
+  const shown = fold(`${entry.titre} ${entry.detail ?? ""}`);
+  const parts: string[] = [];
+  if (entry.concours && !tokens(entry.concours).every((word) => tokens(shown).includes(word))) parts.push(entry.concours);
+  if (entry.annee && !shown.includes(String(entry.annee))) parts.push(String(entry.annee));
+  return parts.length ? parts.join(" ") : null;
+}
+
+const SOURCE_ORDER: readonly ExoSource[] = ["annale", "beos", "manuel", "autre"];
+
+function entryLine(chapterId: string, entry: ExoEntry, states: Map<string, CaseState>, today: string): string {
+  const cases = entryCases(chapterId, entry).map(({ key, question }) => {
+    const state = states.get(key);
+    const label = question ? `Q${question}` : "exo";
+    if (!state) return `${label}: pas fait`;
+    return `${label}: ${EXO_STATUS_LABEL[state.status]}${state.next <= today ? " (à revoir)" : ` (revient le ${state.next})`}`;
+  });
+  const meta = hiddenMeta(entry);
+  return `- [${EXO_SOURCE_LABEL[entry.source]}] ${entry.titre} (id ${entry.id})${meta ? ` — ${meta}` : ""}${entry.detail ? ` — ${entry.detail}` : ""}${entry.url ? ` — ${entry.url}` : ""}${entry.page ? ` — ${entry.page}` : ""}\n    ${cases.join(" · ")}`;
+}
+
+/* ── Vue d'ensemble ─────────────────────────────────────────────── */
+
+/**
+ * Vue d'ensemble : cases à revoir (en pages), chapitres AVEC activité
+ * (au moins une case faite ; `tousChapitres` pour tout lister), points faibles.
+ */
+export function describeExosOverview(notes: ChapterNotes[], attempts: ExerciseAttempt[], today: string, options: { tousChapitres?: boolean; limite?: number; page?: number } = {}): string {
   const catalogue = catalogueChapters(notes);
   const states = caseStates(attempts);
   if (!catalogue.length) return "EXOS : aucun catalogue rangé pour l'instant. Ajoute des références avec add_exos (chapitre par chapitre).";
   const lines = [`EXOS au ${today}`];
   const due = dueCases(catalogue, states, today);
-  lines.push(`\nÀ REVOIR AUJOURD'HUI (${due.length}) :`);
-  for (const item of due.slice(0, 30)) lines.push(`- ${item.chapter.title} · ${item.entry.titre}${item.question ? ` · Q${item.question}` : ""} — dernier : ${EXO_STATUS_LABEL[item.state.status]} le ${item.state.lastDay}${item.state.note ? ` — piège : ${item.state.note}` : ""}`);
-  lines.push("\nCHAPITRES :");
-  for (const item of catalogue) {
-    const stats = chapterStats(item, states, today);
+  const slice = paginate(due, options.limite, options.page);
+  lines.push(`\nÀ REVOIR AUJOURD'HUI (${due.length})${due.length ? ` — ${slice.items.length} affichées sur ${due.length}${slice.pages > 1 ? `, page ${slice.page}/${slice.pages}` : ""}` : ""} :`);
+  for (const item of slice.items) lines.push(`- ${item.chapter.title} · ${item.entry.titre}${item.question ? ` · Q${item.question}` : ""} (id ${item.entry.id}) — dernier : ${EXO_STATUS_LABEL[item.state.status]} le ${item.state.lastDay}${item.state.note ? ` — piège : ${item.state.note}` : ""}`);
+  const footer = due.length ? pageFooter(slice) : null;
+  if (footer) lines.push(footer);
+  const withStats = catalogue.map((item) => ({ item, stats: chapterStats(item, states, today) }));
+  const active = options.tousChapitres ? withStats : withStats.filter(({ stats }) => stats.done > 0);
+  lines.push(options.tousChapitres ? "\nCHAPITRES :" : `\nCHAPITRES AVEC ACTIVITÉ (${active.length}) :`);
+  for (const { item, stats } of active) {
     lines.push(`- ${item.chapter.title} (${item.chapter.id}) : ${stats.done}/${stats.cases} cases faites, maîtrise ${pct(stats.mastery)}, ${stats.seul} seul, ${stats.indices} indices, ${stats.rate} ratées, ${stats.due} à revoir`);
   }
+  const idle = withStats.length - active.length;
+  if (idle > 0) lines.push(`${idle} autres chapitres sans activité (catalogue seul) — tous_chapitres: true pour les lister.`);
   const weak = weakChapters(catalogue, states, today);
   if (weak.length) {
     lines.push("\nPOINTS FAIBLES :");
@@ -51,51 +168,133 @@ export function describeExosOverview(notes: ChapterNotes[], attempts: ExerciseAt
   return lines.join("\n");
 }
 
-/** Entrées jamais tentées montrées par source, sans `recherche` : un chapitre peut compter plus de 1 000 oraux BEOS. */
-export const UNTRIED_PER_SOURCE = 25;
+/* ── Un chapitre ────────────────────────────────────────────────── */
 
-const foldWords = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const STATUT_LABEL: Record<ExoStatutFilter, string> = { pas_fait: "jamais tentées", a_revoir: "à revoir aujourd'hui", rate: "dernier essai raté", tout: "toutes" };
 
 /**
- * Un chapitre : l'état de ses cases. Tout ce qui a déjà été tenté est listé ;
- * le reste au plus `UNTRIED_PER_SOURCE` par source (les plus récents, MP/MPI
- * d'abord), sauf avec `recherche` (tous les mots : concours, année, filière,
- * mot-clé) qui filtre le chapitre entier.
+ * Un chapitre : ses entrées filtrées, en pages. Ordre : déjà tentées
+ * d'abord, puis les jamais faites par source (annales, BEOS, manuels,
+ * autres), MP/MPI d'abord puis les plus récentes.
+ * `query` peut être une chaîne : c'est alors la `recherche` (ancienne signature).
  */
-export function describeChapterExos(chapter: ProgrammeChapter, notes: ChapterNotes[], attempts: ExerciseAttempt[], today: string, recherche?: string): string {
+export function describeChapterExos(chapter: ProgrammeChapter, notes: ChapterNotes[], attempts: ExerciseAttempt[], today: string, query: string | ExoQuery = {}): string {
+  const q: ExoQuery = typeof query === "string" ? { recherche: query } : query;
   const all = notesFor(notes, chapter.id)?.exos ?? [];
   if (!all.length) return `EXOS · ${chapter.title} : catalogue vide. Ajoute des références avec add_exos.`;
   const states = caseStates(attempts);
   const stats = chapterStats({ chapter, entries: all }, states, today);
   const lines = [`EXOS · ${chapter.title} (${chapter.id}) — ${all.length} entrées, ${stats.done}/${stats.cases} cases faites, maîtrise ${pct(stats.mastery)}, ${stats.due} à revoir`];
-  const words = recherche ? foldWords(recherche).split(/\s+/).filter(Boolean) : [];
-  const matches = (entry: ExoEntry) => {
-    const hay = foldWords(`${entry.titre} ${entry.detail ?? ""} ${entry.concours ?? ""} ${entry.annee ?? ""} ${EXO_SOURCE_LABEL[entry.source]} ${entry.id}`);
-    return words.every((word) => hay.includes(word));
+  const bySource = SOURCE_ORDER.map((source) => [source, all.filter((entry) => entry.source === source).length] as const).filter(([, n]) => n > 0);
+  lines.push(`Par source : ${bySource.map(([source, n]) => `${EXO_SOURCE_LABEL[source]} ${n}`).join(" · ")}`);
+
+  const words = q.recherche ? tokens(q.recherche) : [];
+  const wanted = q.filiere ? parseFilieres(q.filiere) : null;
+  const statut = q.statut ?? "tout";
+  const caseStatesOf = (entry: ExoEntry) => entryCases(chapter.id, entry).map(({ key }) => states.get(key));
+  const tried = (entry: ExoEntry) => caseStatesOf(entry).some(Boolean);
+  const keep = (entry: ExoEntry) => {
+    if (q.source && entry.source !== q.source) return false;
+    if (words.length) {
+      const hay = searchTokens(entry);
+      if (!words.every((word) => hay.some((token) => token.startsWith(word)))) return false;
+    }
+    if (wanted) {
+      const own = entryFilieres(entry);
+      if (![...wanted].some((filiere) => own.has(filiere))) return false;
+    }
+    if (q.annee_min !== undefined) {
+      const year = entryYear(entry);
+      if (year === null || year < q.annee_min) return false;
+    }
+    if (statut === "pas_fait") return !tried(entry);
+    if (statut === "a_revoir") return caseStatesOf(entry).some((state) => state && state.next <= today);
+    if (statut === "rate") return caseStatesOf(entry).some((state) => state?.status === "rate");
+    return true;
   };
-  const tried = (entry: ExoEntry) => entryCases(chapter.id, entry).some(({ key }) => states.has(key));
   const mine = (entry: ExoEntry) => (/\bMPI?\b/.test(entry.titre) ? 0 : 1);
-  const order = (a: ExoEntry, b: ExoEntry) => mine(a) - mine(b) || (b.annee ?? 0) - (a.annee ?? 0);
-  const pool = words.length ? all.filter(matches) : all;
-  const shown: ExoEntry[] = pool.filter(tried);
-  const hidden = new Map<string, number>();
-  for (const source of ["annale", "beos", "manuel", "autre"] as const) {
-    const untried = pool.filter((entry) => entry.source === source && !tried(entry));
-    const keep = words.length ? untried.slice(0, 80) : [...untried].sort(order).slice(0, UNTRIED_PER_SOURCE);
-    shown.push(...keep);
-    if (untried.length > keep.length) hidden.set(EXO_SOURCE_LABEL[source], untried.length - keep.length);
+  const rank = (entry: ExoEntry) => SOURCE_ORDER.indexOf(entry.source);
+  const pool = all.filter(keep);
+  const ordered = [...pool.filter(tried), ...pool.filter((entry) => !tried(entry)).sort((a, b) => rank(a) - rank(b) || mine(a) - mine(b) || (entryYear(b) ?? 0) - (entryYear(a) ?? 0))];
+
+  const filters = [
+    q.filiere ? `filière ${q.filiere}` : null,
+    q.annee_min !== undefined ? `année ≥ ${q.annee_min}` : null,
+    q.source ? `source ${EXO_SOURCE_LABEL[q.source]}` : null,
+    statut !== "tout" ? `statut : ${STATUT_LABEL[statut]}` : null,
+  ].filter(Boolean);
+  if (q.recherche) lines.push(`Recherche « ${q.recherche} »${filters.length ? `, ${filters.join(", ")}` : ""} : ${pool.length} entrée(s).`);
+  else if (filters.length) lines.push(`Filtres : ${filters.join(", ")} : ${pool.length} entrée(s).`);
+
+  const slice = paginate(ordered, q.limite, q.page);
+  if (pool.length) lines.push(`Affichées : ${slice.from}–${slice.to} sur ${pool.length} (page ${Math.min(slice.page, slice.pages)}/${slice.pages}). Déjà tentées d'abord, puis jamais faites par source.`);
+  for (const entry of slice.items) lines.push(entryLine(chapter.id, entry, states, today));
+  const footer = pool.length ? pageFooter(slice) : null;
+  if (footer) lines.push(footer);
+  if (slice.items.some((entry) => entry.source === "annale" && /wikiprepa\.fr\/concours\/ecrit\//.test(entry.url ?? ""))) lines.push("Plan d'un sujet Wikiprepa (parties, questions, parties qui citent ce chapitre) : get_exos avec exo=<id>.");
+  return lines.join("\n");
+}
+
+/* ── Une entrée : sa fiche ──────────────────────────────────────── */
+
+/** Identifiant d'épreuve Wikiprepa d'une entrée (« centrale_maths-1_mp-mpi_2024 »), ou `null`. */
+export function wikiprepaSlug(entry: ExoEntry): string | null {
+  const match = /wikiprepa\.fr\/concours\/ecrit\/([a-z0-9_-]+)/i.exec(entry.url ?? entry.urlCorrige ?? "");
+  return match ? match[1].toLowerCase() : null;
+}
+
+/** Les mots qui, écrits dans la description d'une partie, la rattachent au chapitre (titre et alias du programme). */
+function chapterPatterns(chapter: ProgrammeChapter): RegExp[] {
+  const phrases = [chapter.title, ...chapter.aliases].map((phrase) => tokens(phrase).filter((word) => word.length > 2 && !["des", "les", "une", "sur", "aux", "par"].includes(word)));
+  return phrases
+    .filter((words) => words.length > 0 && words.join("").length >= 4)
+    .map((words) => new RegExp(`\\b${words.map((word) => `${word.replace(/[sx]$/, "")}[sx]?`).join("[^a-z0-9]+(?:[a-z]+[^a-z0-9]+){0,2}")}\\b`));
+}
+
+/**
+ * La fiche d'une entrée : ses cases et, pour un sujet Wikiprepa, le plan
+ * lu sur la page du sujet (`plan`, fourni par la route). Les parties dont
+ * la description cite le chapitre sont marquées ; rien n'est deviné : sans
+ * plan lisible, la fiche le dit.
+ */
+export function describeExoSheet(chapter: ProgrammeChapter, notes: ChapterNotes[], attempts: ExerciseAttempt[], today: string, query: string, plan?: WikiPlan | { error: string } | null): string {
+  const entries = notesFor(notes, chapter.id)?.exos ?? [];
+  const entry = findExo(entries, query);
+  if (!entry) return `Erreur : entrée « ${query} » introuvable dans le catalogue de ${chapter.title} (get_exos avec ce chapitre pour les identifiants).`;
+  const states = caseStates(attempts);
+  const filieres = [...entryFilieres(entry)];
+  const lines = [`FICHE · ${chapter.title} · [${EXO_SOURCE_LABEL[entry.source]}] ${entry.titre} (id ${entry.id})`];
+  const meta = [entry.concours ? `concours ${entry.concours}` : null, entryYear(entry) ? `année ${entryYear(entry)}` : null, filieres.length ? `filière ${filieres.join("/")}` : null, entry.niveau ? `niveau ${"★".repeat(entry.niveau)}` : null].filter(Boolean);
+  if (meta.length) lines.push(meta.join(" · "));
+  if (entry.detail) lines.push(`Détail : ${entry.detail}`);
+  if (entry.url) lines.push(`Lien : ${entry.url}`);
+  if (entry.urlCorrige) lines.push(`Corrigé : ${entry.urlCorrige}`);
+  if (entry.page) lines.push(`Page : ${entry.page}`);
+  lines.push(entryLine(chapter.id, entry, states, today).split("\n")[1].trim());
+  if (!wikiprepaSlug(entry)) return lines.join("\n");
+  if (!plan) {
+    lines.push("Plan Wikiprepa : non lu.");
+    return lines.join("\n");
   }
-  if (words.length) lines.push(`Recherche « ${recherche} » : ${pool.length} entrée(s).`);
-  for (const entry of shown) {
-    const cases = entryCases(chapter.id, entry).map(({ key, question }) => {
-      const state = states.get(key);
-      const label = question ? `Q${question}` : "exo";
-      if (!state) return `${label}: pas fait`;
-      return `${label}: ${EXO_STATUS_LABEL[state.status]}${state.next <= today ? " (à revoir)" : ` (revient le ${state.next})`}`;
-    });
-    lines.push(`- [${EXO_SOURCE_LABEL[entry.source]}] ${entry.titre} (id ${entry.id})${entry.detail ? ` — ${entry.detail}` : ""}${entry.url ? ` — ${entry.url}` : ""}${entry.page ? ` — ${entry.page}` : ""}\n    ${cases.join(" · ")}`);
+  if ("error" in plan) {
+    lines.push(`Plan Wikiprepa : illisible (${plan.error}). Ouvre la page du sujet.`);
+    return lines.join("\n");
   }
-  if (hidden.size) lines.push(`Non affichés (jamais faits) : ${[...hidden].map(([label, n]) => `${n} ${label}`).join(", ")}. Pour les voir : get_exos avec \`recherche\` (concours, année, filière ou mot-clé : « centrale 2024 », « mp nilpotent »).`);
+  if (!plan.parties.length) {
+    lines.push("Plan Wikiprepa : la page du sujet ne donne pas de plan par parties.");
+    return lines.join("\n");
+  }
+  const patterns = chapterPatterns(chapter);
+  lines.push(`\nPLAN (page Wikiprepa du sujet)${plan.resume ? ` : ${plan.resume}` : ""}`);
+  let cited = 0;
+  for (const part of plan.parties) {
+    const hit = patterns.some((pattern) => pattern.test(fold(`${part.titre} ${part.description}`)));
+    if (hit) cited += 1;
+    const range = part.questions ? ` — Q${part.questions[0]} à Q${part.questions[1]}` : "";
+    lines.push(`- ${hit ? "▶ " : ""}${part.titre}${part.niveau ? ` (${part.niveau})` : ""}${range} : ${part.description}`);
+  }
+  lines.push(cited ? `▶ = la description de la partie cite « ${chapter.title} » (ou un de ses mots-clés).` : `Aucune description de partie ne cite « ${chapter.title} » mot pour mot : juge d'après le plan.`);
+  if (plan.parties.every((part) => !part.questions)) lines.push("Numéros de questions par partie : non donnés par la page (énoncé absent ou non découpé).");
   return lines.join("\n");
 }
 

@@ -143,3 +143,79 @@ export function parseWikiSubjects(html: string): WikiSubject[] {
 export function filiereRank(filiere: string): number {
   return /\bMP\b|^MP|MPI/.test(filiere) ? 0 : 1;
 }
+
+/* ── Plan d'un sujet (page /concours/ecrit/<slug>) ─────────────── */
+
+export interface WikiPart {
+  /** « Partie III : inégalité de Carleman-Yang » */
+  titre: string;
+  /** « deuxième année », si la page le dit. */
+  niveau: string | null;
+  description: string;
+  /** Première et dernière question de la partie, lues dans l'énoncé de la page ; `null` si l'énoncé n'y est pas ou ne se découpe pas. */
+  questions: [number, number] | null;
+}
+
+export interface WikiPlan {
+  resume: string | null;
+  parties: WikiPart[];
+}
+
+const ROMAN = /^(?:Partie\s+)?([IVX]+)(?=\s|\s*[-–:]|$)(?!\.)/;
+
+const plain = (fragment: string) => decode(fragment.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+
+/**
+ * La page d'un sujet → son plan : la liste « wp-annales-parties » (titre,
+ * année du programme, description rédigée par Wikiprepa) et, quand l'énoncé
+ * est sur la page, les numéros de questions de chaque partie (titres de
+ * section « I … », « II … » et repères « Q 12. »). Rien n'est inventé :
+ * sans liste, `parties` est vide ; sans découpage sûr, `questions` est `null`.
+ */
+export function parseWikiPlan(html: string): WikiPlan {
+  const list = /<ol class="wp-annales-parties">([\s\S]*?)<\/ol>/.exec(html);
+  if (!list) return { resume: null, parties: [] };
+  const before = html.slice(Math.max(0, list.index - 4000), list.index);
+  const open = before.lastIndexOf('<p class="wp-annales-texte">');
+  const close = open >= 0 ? before.indexOf("</p>", open) : -1;
+  const resume = close > open ? plain(before.slice(open, close)).slice(0, 600) || null : null;
+  const parties: WikiPart[] = [];
+  for (const item of list[1].split(/<li\b[^>]*>/).slice(1)) {
+    const titre = /<b>([\s\S]*?)<\/b>/.exec(item);
+    if (!titre) continue;
+    const niveau = /<small>([\s\S]*?)<\/small>/.exec(item);
+    const description = item.replace(/<span class="wp-annales-numero">[\s\S]*?<\/span>/, "").replace(/<b>[\s\S]*?<\/b>/, "").replace(/<small>[\s\S]*?<\/small>/, "");
+    parties.push({ titre: plain(titre[1]).slice(0, 160), niveau: niveau ? plain(niveau[1]).slice(0, 60) || null : null, description: plain(description).slice(0, 400), questions: null });
+  }
+  const ranges = questionRanges(html);
+  for (const part of parties) {
+    const roman = /^Partie\s+([IVX]+)\b/.exec(part.titre)?.[1];
+    if (roman && ranges.has(roman)) part.questions = ranges.get(roman)!;
+  }
+  return { resume, parties };
+}
+
+/** Numéro romain de partie → [première, dernière] question, d'après les titres de section de l'énoncé. */
+function questionRanges(html: string): Map<string, [number, number]> {
+  const heads: { at: number; roman: string }[] = [];
+  const headRe = /<h3 data-h="2"[^>]*class="section-title"[^>]*>([\s\S]*?)<\/h3>/g;
+  for (let m = headRe.exec(html); m; m = headRe.exec(html)) {
+    const roman = ROMAN.exec(plain(m[1]))?.[1];
+    if (roman) heads.push({ at: m.index, roman });
+  }
+  const out = new Map<string, [number, number]>();
+  if (!heads.length) return out;
+  const questions: { at: number; n: number }[] = [];
+  const qRe = /(?:>|\n)\s*Q\s?(\d{1,3})\./g;
+  for (let m = qRe.exec(html); m; m = qRe.exec(html)) questions.push({ at: m.index, n: Number(m[1]) });
+  heads.forEach((head, i) => {
+    const end = heads[i + 1]?.at ?? Infinity;
+    const inside = questions.filter((q) => q.at > head.at && q.at < end).map((q) => q.n);
+    if (!inside.length || out.has(head.roman)) return;
+    out.set(head.roman, [Math.min(...inside), Math.max(...inside)]);
+  });
+  // Découpage douteux (parties qui se chevauchent) : on n'en garde rien.
+  const sorted = [...out.values()].sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < sorted.length; i++) if (sorted[i][0] <= sorted[i - 1][1]) return new Map();
+  return out;
+}

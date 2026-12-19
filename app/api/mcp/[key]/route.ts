@@ -10,7 +10,9 @@ import { toSubject } from "@/lib/annales";
 import { ERROR_SOURCES, ERROR_TYPES, normalizeErrorEntry, normalizeReviewItem, type ErrorEntry, type ErrorSource, type ErrorType, type ReviewItem } from "@/lib/storage";
 import { addMethodes, COURSE_CHUNK_MAX, findChapter, METHODS_PER_CALL_MAX, normalizeChapterNotes, notesFor, setCourse, STEPS_MAX, type ChapterNotes } from "@/lib/chapter-notes";
 import { addChapterErrors, describeChapter } from "@/lib/mcp-chapter-notes";
-import { addChapterExos, addRedoCardsTo, describeChapterExos, describeExosOverview, logChapterExos, missedFollowUps } from "@/lib/mcp-exos";
+import { addChapterExos, addRedoCardsTo, describeChapterExos, describeExoSheet, describeExosOverview, logChapterExos, missedFollowUps, PAGE_SIZE_DEFAULT, PAGE_SIZE_MAX, wikiprepaSlug } from "@/lib/mcp-exos";
+import { findExo } from "@/lib/exos";
+import { parseWikiPlan, WIKI_BASE, WIKI_SLUG, type WikiPlan } from "@/lib/wikiprepa";
 import { normalizeAttempts } from "@/lib/attempts";
 import { parseBundledCatalogue, withBundledCatalogue, type BundledCatalogue } from "@/lib/beos-catalogue";
 import { BEOS_CATALOGUE_JSON } from "@/data/beos-catalogue.generated";
@@ -112,6 +114,22 @@ async function readExoCatalogue(user_id: string): Promise<ChapterNotes[]> {
 async function readErrors(user_id: string): Promise<ErrorEntry[]> {
   const items = (await collectionStore(user_id, "errors").read())?.items;
   return (Array.isArray(items) ? items : []).map(normalizeErrorEntry).filter((entry): entry is ErrorEntry => entry !== null);
+}
+
+/** Le plan d'un sujet, lu sur sa page Wikiprepa (mise en cache un jour). Lit seulement wikiprepa.fr, slug vérifié. */
+async function readWikiPlan(slug: string): Promise<WikiPlan | { error: string }> {
+  if (!WIKI_SLUG.test(slug.replace(/_/g, "-")) || slug.length > 80) return { error: "identifiant de sujet invalide" };
+  try {
+    const res = await fetch(`${WIKI_BASE}/concours/ecrit/${slug}`, {
+      headers: { "user-agent": "TaekdHub (outil perso de suivi de révisions)", accept: "text/html" },
+      next: { revalidate: 86400 },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return { error: `Wikiprepa : ${res.status}` };
+    return parseWikiPlan(await res.text());
+  } catch {
+    return { error: "Wikiprepa ne répond pas" };
+  }
 }
 
 const CHAPTER_FIELD = z.string().min(1).max(120).describe("le chapitre du programme : son titre (« Réduction des endomorphismes », « Réduction », « Séries entières ») ou son identifiant (m2-reduction)");
@@ -396,24 +414,44 @@ const mcp = createMcpHandler((server) => {
     {
       title: "Lire le suivi des exos (catalogue et cases cochées)",
       description:
-        "Le suivi d'exercices de l'élève (écran Exos de TaekdHub) : un catalogue de RÉFÉRENCES par chapitre (sujets d'annales Wikiprepa, exos d'oral BEOS, exos de manuels) et l'état de chaque case (seul, avec indices, raté, date de retour). Sans chapitre : vue d'ensemble (cases à revoir aujourd'hui, maîtrise par chapitre, points faibles). Avec un chapitre : chaque entrée, son identifiant et ses cases. À lire avant de proposer des exos ou une séance, et avant log_exos.",
+        "Le suivi d'exercices de l'élève : un catalogue de RÉFÉRENCES par chapitre (sujets d'annales Wikiprepa, exos d'oral BEOS, exos de manuels, exos de profs) et l'état de chaque case (seul, avec indices, raté, date de retour). Sans chapitre : vue d'ensemble (cases à revoir aujourd'hui, en pages ; chapitres avec au moins une case faite ; points faibles). Avec un chapitre : ses entrées (identifiant, cases), déjà tentées d'abord, en pages, avec filtres combinables (recherche, filiere, annee_min, source, statut). Avec chapitre + exo : la fiche d'une entrée ; pour une annale Wikiprepa, le plan du sujet (parties, questions, parties qui citent le chapitre). Une réponse incomplète finit par « page p/n — page suivante : page=p+1 ». À lire avant de proposer des exos ou une séance, et avant log_exos.",
       inputSchema: z.object({
         chapitre: CHAPTER_FIELD.optional(),
         matiere: SUBJECT_HINT,
-        recherche: z.string().max(120).optional().describe("avec un chapitre : filtre ses entrées (tous les mots : concours, année, filière, mot-clé — « centrale 2024 », « mp nilpotent »). Sans elle, au plus 25 entrées jamais faites par source."),
+        recherche: z.string().max(120).optional().describe("avec un chapitre : tous les mots doivent figurer (début de mot, sans accents) dans le titre, le détail, le concours, l'année ou l'identifiant — « centrale 2024 », « nilpotent »"),
+        filiere: z.string().max(40).optional().describe("avec un chapitre : « MP », « MP/MPI », « PSI »… — garde les entrées dont le titre porte une de ces filières (« MP » garde aussi « MP/MPI ») ; sans filière lisible, l'entrée est écartée"),
+        annee_min: z.number().int().min(1990).max(2100).optional().describe("avec un chapitre : année ≥ annee_min (sans année connue, écartée)"),
+        source: z
+          .preprocess((value) => (typeof value === "string" ? value.trim().toLowerCase().replace(/s$/, "") : value), z.enum(["annale", "beos", "manuel", "autre"]))
+          .optional()
+          .describe("avec un chapitre : annale (écrits Wikiprepa), beos (oraux), manuel, autre (exos de profs : Garcin, Quercia, Rouget)"),
+        statut: z.enum(["pas_fait", "a_revoir", "rate", "tout"]).optional().describe("avec un chapitre : pas_fait (jamais tentée), a_revoir (une case due aujourd'hui), rate (une case dont le dernier essai est raté), tout (défaut)"),
+        limite: z.number().int().min(1).max(PAGE_SIZE_MAX).optional().describe(`entrées par page (défaut ${PAGE_SIZE_DEFAULT}, max ${PAGE_SIZE_MAX}) : liste du chapitre, ou liste « à revoir » sans chapitre`),
+        page: z.number().int().min(1).max(1000).optional().describe("numéro de page (défaut 1)"),
+        tous_chapitres: z.boolean().optional().describe("sans chapitre : lister aussi les chapitres sans aucune case faite"),
+        exo: z.string().min(1).max(160).optional().describe("avec un chapitre : identifiant ou titre d'une entrée → sa fiche (et le plan Wikiprepa pour une annale)"),
       }),
     },
-    async ({ chapitre, matiere, recherche }) => {
+    async ({ chapitre, matiere, recherche, filiere, annee_min, source, statut, limite, page, tous_chapitres, exo }) => {
       const user_id = await ownerId();
       if (!user_id) return text(NO_OWNER);
       try {
         const [notes, attemptsRow] = await Promise.all([readExoCatalogue(user_id), collectionStore(user_id, "attempts").read()]);
         const attempts = normalizeAttempts(attemptsRow?.items);
         const today = new Date().toLocaleDateString("en-CA");
-        if (!chapitre) return text(describeExosOverview(notes, attempts, today));
+        if (!chapitre) {
+          if (exo) return text("Erreur : `exo` demande aussi `chapitre`.");
+          return text(describeExosOverview(notes, attempts, today, { tousChapitres: tous_chapitres, limite, page }));
+        }
         const found = findChapter(chapitre, matiere);
         if (!found.ok) return text(`Erreur : ${found.error}`);
-        return text(describeChapterExos(found.chapter, notes, attempts, today, recherche));
+        if (exo) {
+          const entry = findExo(notesFor(notes, found.chapter.id)?.exos ?? [], exo);
+          const slug = entry ? wikiprepaSlug(entry) : null;
+          const plan = slug ? await readWikiPlan(slug) : null;
+          return text(describeExoSheet(found.chapter, notes, attempts, today, exo, plan));
+        }
+        return text(describeChapterExos(found.chapter, notes, attempts, today, { recherche, filiere, annee_min, source, statut, limite, page }));
       } catch (cause) {
         return text(`Erreur : ${failure(cause).error}`);
       }
