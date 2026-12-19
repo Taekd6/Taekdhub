@@ -116,7 +116,7 @@ describe("get_exos — pages", () => {
   it("paginate borne la taille et compte les pages", () => {
     const list = Array.from({ length: 53 }, (_, i) => i);
     expect(paginate(list).items).toHaveLength(25);
-    expect(paginate(list, 1000).items).toHaveLength(53); // plafond 100
+    expect(paginate(list, 1000).items).toHaveLength(53); // sous le plafond (2000)
     const last = paginate(list, 25, 3);
     expect([last.from, last.to, last.pages]).toEqual([51, 53, 3]);
     expect(paginate(list, 25, 9).items).toEqual([]);

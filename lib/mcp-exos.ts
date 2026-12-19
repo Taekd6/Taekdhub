@@ -34,7 +34,7 @@ import type { NewChapterError } from "@/lib/mcp-chapter-notes";
 
 /** Taille de page par défaut et plafond, pour la liste d'un chapitre et la liste « à revoir ». */
 export const PAGE_SIZE_DEFAULT = 25;
-export const PAGE_SIZE_MAX = 100;
+export const PAGE_SIZE_MAX = 2000;
 
 export type ExoStatutFilter = "pas_fait" | "a_revoir" | "rate" | "tout";
 
