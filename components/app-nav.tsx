@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useLayoutEffect, useRef, useState } from "react";
-import { Home, Library, Settings, CalendarRange, Timer, ListChecks } from "lucide-react";
+import { Home, Library, Settings, CalendarRange, Timer, ListChecks, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 /**
@@ -15,9 +14,10 @@ import { cn } from "@/lib/cn";
  * est doublée d'une barre d'onglets en bas — les mêmes destinations, à
  * portée de pouce.
  *
- * QUATRE destinations + deux outils. « Chronomètre » et « Réglages » ne sont
- * pas des lieux où l'on va travailler : ce sont des outils, en icônes à
- * droite.
+ * CINQ destinations + deux outils. « Chrono » (/session) et « Réglages » ne
+ * sont pas des lieux où l'on va travailler : ce sont des outils, en icônes à
+ * droite de la barre haute (mobile, iPad) et en bas de la colonne latérale
+ * (grand écran).
  *
  * PAS DE BANQUE, PAS DE CONCOURS : l'élève travaille sur ses propres
  * feuilles et ne fait qu'y consigner son temps et ses notes.
@@ -27,78 +27,46 @@ import { cn } from "@/lib/cn";
  * passe dessous, flouté et saturé. L'onglet actif prend l'ENCRE de la
  * palette sur une pastille teintée. Sur téléphone, l'accueil a sa propre barre (avatar, date,
  * réglages — components/home/hero.tsx) : la barre haute globale s'y efface
- * pour laisser la maquette respirer. La barre d'onglets du bas porte en son
- * CENTRE le bouton rond du chrono, en dégradé — le geste principal, à
- * portée de pouce sur toutes les pages.
+ * pour laisser la maquette respirer.
+ *
+ * `match` : préfixes d'URL qui allument l'onglet, en plus de `href` — Cours
+ * reste allumé sur une fiche `/chapitre/…`, Aujourd'hui sur l'ancienne
+ * adresse `/aujourdhui` (redirigée vers l'accueil).
  */
-const DESTINATIONS = [
-  { href: "/dashboard", label: "Aujourd'hui", short: "Aujourd'hui", icon: Home },
-  { href: "/semaine", label: "Semaine", short: "Semaine", icon: CalendarRange },
-  { href: "/session", label: "Session", short: "Session", icon: Timer },
-  { href: "/chapitres", label: "Chapitres", short: "Chapitres", icon: Library },
-  { href: "/exos", label: "Exos", short: "Exos", icon: ListChecks },
-  { href: "/settings", label: "Réglages", short: "Réglages", icon: Settings },
+type Destination = { href: string; label: string; icon: typeof Home; match?: string[] };
+
+const DESTINATIONS: Destination[] = [
+  { href: "/dashboard", label: "Aujourd'hui", icon: Home, match: ["/aujourdhui"] },
+  { href: "/semaine", label: "Semaine", icon: CalendarRange },
+  { href: "/exos", label: "Travail", icon: ListChecks },
+  { href: "/chapitres", label: "Cours", icon: Library, match: ["/chapitre"] },
+  { href: "/progress", label: "Progrès", icon: TrendingUp },
 ];
 
 /**
- * LA COLONNE LATÉRALE (grand écran) — MINIMALISTE (mission 19, demande de
- * l'élève : « que ça reste dans le back end, pas dans ce que je vois »).
- * Trois destinations : le reste (planification, révisions, Anki, échéances,
- * statistiques, chrono…) existe toujours à son adresse, pour Claude et pour
- * un lien direct, mais ne s'affiche plus dans la navigation.
+ * LA COLONNE LATÉRALE (grand écran) — les mêmes cinq destinations que la
+ * barre d'onglets ; les outils (Chrono, Réglages) sont posés en bas. Le reste
+ * (planification, révisions, Anki, échéances…) existe toujours à son
+ * adresse, pour Claude et pour un lien direct, mais ne s'affiche pas dans la
+ * navigation.
  */
-const SIDEBAR = [
-  { href: "/dashboard", label: "Aujourd'hui", icon: Home },
-  { href: "/semaine", label: "Ma semaine", icon: CalendarRange },
-  { href: "/session", label: "Session", icon: Timer },
-  { href: "/chapitres", label: "Mes chapitres", icon: Library },
-  { href: "/exos", label: "Exos", icon: ListChecks },
-];
+const SIDEBAR = DESTINATIONS;
 
-const TOOLS = [{ href: "/settings", label: "Réglages", icon: Settings }];
+const TOOLS = [
+  { href: "/session", label: "Chrono", icon: Timer },
+  { href: "/settings", label: "Réglages", icon: Settings },
+];
 
 /** Une section est active si l'URL commence par son chemin — les écrans de détail (`/preparation?...`) gardent leur onglet allumé. */
 function useActive() {
   const pathname = usePathname();
-  return (href: string) => pathname === href || pathname.startsWith(`${href}/`);
-}
-
-/**
- * PASTILLE ACTIVE QUI GLISSE — mesurée, pas devinée.
- *
- * Une seule pastille, positionnée sous le lien actif et déplacée en
- * `transform` quand on change d'écran : l'œil suit le déplacement et sait où
- * il est arrivé. Les liens n'ayant pas la même largeur (« Aujourd'hui » contre
- * « Séances »), la position et la largeur sont LUES dans le DOM, et relues au
- * redimensionnement (changement de police, zoom). Tant qu'aucune mesure n'a
- * eu lieu (premier rendu serveur), la pastille est invisible plutôt que mal
- * placée.
- */
-function useIndicator(activeIndex: number) {
-  const listRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<{ left: number; width: number } | null>(null);
-
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const measure = () => {
-      const target = activeIndex >= 0 ? (list.children[activeIndex + 1] as HTMLElement | undefined) : undefined;
-      setBox(target ? { left: target.offsetLeft, width: target.offsetWidth } : null);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [activeIndex]);
-
-  return { listRef, box };
+  const under = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
+  return (href: string, match: string[] = []) => under(href) || match.some(under);
 }
 
 export function AppNav() {
   const isActive = useActive();
   const onHome = usePathname() === "/dashboard";
-  const activeIndex = DESTINATIONS.findIndex(({ href }) => isActive(href));
-  const { listRef, box } = useIndicator(activeIndex);
 
   return (
     <>
@@ -116,39 +84,6 @@ export function AppNav() {
           >
             <Wordmark />
           </Link>
-
-          <nav aria-label="Sections" className="hidden min-w-0 lg:block">
-            <div ref={listRef} className="relative flex items-center gap-0.5">
-              {/* Pastille glissante — premier enfant, d'où `activeIndex + 1`
-                  à la mesure. Un simple voile, pas un bouton : la barre reste
-                  du texte, comme sur apple.com, et la pastille dit seulement
-                  « tu es ici ». */}
-              <span
-                aria-hidden
-                className={cn(
-                  "pointer-events-none absolute bottom-0 left-0 top-0 rounded-full bg-accent/10 transition-[transform,width,opacity] duration-[650ms] ease-[var(--ease-spring-soft)]",
-                  box ? "opacity-100" : "opacity-0"
-                )}
-                style={box ? { width: box.width, transform: `translateX(${box.left}px)` } : undefined}
-              />
-              {DESTINATIONS.map(({ href, label }) => {
-                const active = isActive(href);
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                      "press relative z-10 rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors duration-200",
-                      active ? "text-accent" : "text-muted hover:text-ink"
-                    )}
-                  >
-                    {label}
-                  </Link>
-                );
-              })}
-            </div>
-          </nav>
 
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {TOOLS.map(({ href, label, icon: Icon }) => {
@@ -178,15 +113,15 @@ export function AppNav() {
       {/* ── BARRE D'ONGLETS MOBILE ─────────────────────────────────
           La barre d'onglets d'iOS 26 : une capsule de verre qui flotte à
           12 px des bords, au-dessus de la marge de sécurité des téléphones à
-          encoche. Quatre destinations, sans plus (mission 19 : minimaliste).
-          L'onglet actif est posé sur une pastille teintée. */}
+          encoche. Cinq destinations, sans plus ; Chrono et Réglages sont dans
+          la barre haute. L'onglet actif est posé sur une pastille teintée. */}
       <nav
         aria-label="Sections"
-        className="vt-nav-tab glass fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-6 rounded-[2rem] px-1.5 py-1 lg:hidden print:hidden"
+        className="vt-nav-tab glass fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-40 grid grid-cols-5 rounded-[2rem] px-1.5 py-1 lg:hidden print:hidden"
       >
         {DESTINATIONS.map((destination) => {
-          const { href, short, icon: Icon } = destination;
-          const active = isActive(href);
+          const { href, label, icon: Icon, match } = destination;
+          const active = isActive(href, match);
           return (
             <Link
               key={href}
@@ -198,7 +133,7 @@ export function AppNav() {
               )}
             >
               <Icon size={22} strokeWidth={active ? 2.2 : 1.8} />
-              <span className="leading-none">{short}</span>
+              <span className="leading-none">{label}</span>
             </Link>
           );
         })}
@@ -210,8 +145,8 @@ export function AppNav() {
 /** Colonne fixe à gauche, visible dès `lg` : le cadre (app-shell.tsx) lui réserve sa largeur. */
 function Sidebar() {
   const isActive = useActive();
-  const item = (href: string, label: string, Icon: typeof Home) => {
-    const active = isActive(href);
+  const item = (href: string, label: string, Icon: typeof Home, match?: string[]) => {
+    const active = isActive(href, match);
     return (
       <Link
         key={href}
@@ -233,10 +168,10 @@ function Sidebar() {
         <Wordmark />
       </Link>
       <nav aria-label="Sections" className="flex flex-col gap-1">
-        {SIDEBAR.map(({ href, label, icon }) => item(href, label, icon))}
+        {SIDEBAR.map(({ href, label, icon, match }) => item(href, label, icon, match))}
       </nav>
       <div className="mt-auto flex flex-col gap-1">
-        {item("/settings", "Réglages", Settings)}
+        {TOOLS.map(({ href, label, icon }) => item(href, label, icon))}
       </div>
     </aside>
   );
