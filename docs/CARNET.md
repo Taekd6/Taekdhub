@@ -809,3 +809,13 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - Consignes du connecteur mises à jour (instructions serveur + description de `log_exos`).
 - Vérifié : tsc, eslint, 113 fichiers de tests (1 687 + 1 échec attendu). `next build` non vérifiable ici (Google Fonts hors liste réseau) : à confirmer par la CI.
 - NON fusionné : attendre le « fusionne ».
+
+### 2026-12-19 — Rangement de l'appli à l'écran, étapes 1 et 2 (branche `claude/relaxed-lovelace-n7hugu`)
+- Demande : « ranger les choses bcp mieux ». Audit (lecture seule) : 6 onglets, 32 routes dont une dizaine quasi orphelines (/preparation, /annales, /kholle, /epreuve, /formulaire, /memoire, /revision, /history), 4 écrans « quoi faire maintenant » (accueil, /aujourdhui, /point, /revision), composants d'accueil morts dans `components/home/`.
+- Plan proposé (5 onglets) : Aujourd'hui · Semaine · Travail (/exos et pages d'exos) · Cours (/chapitres, erreurs, Anki, mémoire, formulaire) · Progrès (/progress, historique, bilan, suivi par matière). Étapes 1 et 2 approuvées.
+- `910eece` : navigation à 5 onglets (Chrono et Réglages en icônes) ; SeanceDuJour montée dans l'accueil (prop `embedded`, tokens du thème au lieu de `bg-card`/`bg-primary` inexistants) ; widgets réduits à « Ce soir » et « Prochaine épreuve » ; /aujourdhui redirige vers /dashboard.
+- Sur iPad (≥ 1024 px) c'est la sidebar qui s'affiche, pas la barre du bas.
+- Vérifié : tsc, eslint, 113 fichiers de tests (1 687 + 1 échec attendu), `next build` OK, captures iPad avec données simulées. Pas testé avec de vraies données.
+- Constat : la séance du jour et le widget « Ce soir » listent les mêmes tâches (doublon à trancher).
+- Reste (non fait) : sous-onglets Travail et Cours (P3), page Progrès (P4), chrono unifié /timer → /session (P5), accès au Point depuis l'accueil (P6), libellés et composants morts (P7).
+- NON fusionné : attendre le « fusionne ».
