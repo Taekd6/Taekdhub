@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Settings } from "lucide-react";
+import { Settings, Timer } from "lucide-react";
 import type { CSSProperties } from "react";
 import { AreaChart } from "@/components/ui/chart";
 import { CountUp } from "@/components/ui/count-up";
@@ -45,6 +45,14 @@ export function HomeTopBar({ name, avatar = null, contestDays, className }: { na
           </span>
         )}
       </div>
+      {/* Le chrono (/session) : un outil, pas un onglet — à côté des réglages. */}
+      <Link
+        href="/session"
+        aria-label="Chrono"
+        className="glass bounce-press grid h-[2.375rem] w-[2.375rem] shrink-0 place-items-center rounded-full text-ink lg:hidden"
+      >
+        <Timer size={18} strokeWidth={2.1} aria-hidden />
+      </Link>
       <Link
         href="/settings"
         aria-label="Réglages"

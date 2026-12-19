@@ -3,7 +3,7 @@ import { BEOS_CATALOGUE_JSON } from "@/data/beos-catalogue.generated";
 import { bundledCount, parseBundledCatalogue, withBundledCatalogue } from "@/lib/beos-catalogue";
 import type { ChapterNotes } from "@/lib/chapter-notes";
 import { caseKey, type ExoEntry } from "@/lib/exos";
-import { describeChapterExos, UNTRIED_PER_SOURCE } from "@/lib/mcp-exos";
+import { describeChapterExos, PAGE_SIZE_DEFAULT } from "@/lib/mcp-exos";
 import { PROGRAMME_BY_ID } from "@/lib/programme-data";
 
 const oral = (n: number, over: Partial<ExoEntry> = {}): ExoEntry => ({ id: `beos-${n}`, source: "beos", titre: `CCINP · MP ${2010 + (n % 15)} · Réduction ${n}`, url: `https://beos.prepas.org/sujet.php?id=${n}`, questions: [], createdAt: "2026-12-03T00:00:00.000Z", ...over });
@@ -68,11 +68,13 @@ describe("get_exos sur un gros chapitre — lisible pour Claude", () => {
   const reduction = PROGRAMME_BY_ID.get("m2-reduction")!;
   const tried = { id: "a1", exerciseKey: caseKey("m2-reduction", "beos-200", null), label: "x", subject: "Mathématiques", chapterId: "m2-reduction", origin: "exercice", day: "2026-12-01", createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z", result: "réussi", help: "sans", minutes: null, plannedMinutes: null, cause: null, lackOfTime: false } as never;
 
-  it("plafonne les entrées jamais faites, garde toujours celles déjà tentées, et dit comment voir le reste", () => {
+  it("une page à la fois, déjà tentées d'abord, et dit comment voir la suite", () => {
     const text = describeChapterExos(reduction, notes, [tried], "2026-12-03");
-    expect(text.match(/^- \[BEOS\]/gm)).toHaveLength(UNTRIED_PER_SOURCE + 1);
-    expect(text).toMatch(/id beos-200\)/);
-    expect(text).toMatch(/Non affichés \(jamais faits\) : 274 BEOS/);
+    const lines = text.match(/^- \[BEOS\]/gm) ?? [];
+    expect(lines).toHaveLength(PAGE_SIZE_DEFAULT);
+    expect(text.split("\n").find((line) => line.startsWith("- ["))).toMatch(/id beos-200\)/);
+    expect(text).toMatch(/Affichées : 1–25 sur 300 \(page 1\/12\)/);
+    expect(text).toMatch(/page 1\/12 — page suivante : page=2/);
   });
   it("`recherche` filtre tout le chapitre (tous les mots, sans accents)", () => {
     const text = describeChapterExos(reduction, notes, [], "2026-12-03", "reduction 2014 ccinp");

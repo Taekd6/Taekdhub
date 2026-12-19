@@ -809,3 +809,22 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - Consignes du connecteur mises à jour (instructions serveur + description de `log_exos`).
 - Vérifié : tsc, eslint, 113 fichiers de tests (1 687 + 1 échec attendu). `next build` non vérifiable ici (Google Fonts hors liste réseau) : à confirmer par la CI.
 - NON fusionné : attendre le « fusionne ».
+
+### 2026-12-19 — Rangement de l'appli à l'écran, étapes 1 et 2 (branche `claude/relaxed-lovelace-n7hugu`)
+- Demande : « ranger les choses bcp mieux ». Audit (lecture seule) : 6 onglets, 32 routes dont une dizaine quasi orphelines (/preparation, /annales, /kholle, /epreuve, /formulaire, /memoire, /revision, /history), 4 écrans « quoi faire maintenant » (accueil, /aujourdhui, /point, /revision), composants d'accueil morts dans `components/home/`.
+- Plan proposé (5 onglets) : Aujourd'hui · Semaine · Travail (/exos et pages d'exos) · Cours (/chapitres, erreurs, Anki, mémoire, formulaire) · Progrès (/progress, historique, bilan, suivi par matière). Étapes 1 et 2 approuvées.
+- `910eece` : navigation à 5 onglets (Chrono et Réglages en icônes) ; SeanceDuJour montée dans l'accueil (prop `embedded`, tokens du thème au lieu de `bg-card`/`bg-primary` inexistants) ; widgets réduits à « Ce soir » et « Prochaine épreuve » ; /aujourdhui redirige vers /dashboard.
+- Sur iPad (≥ 1024 px) c'est la sidebar qui s'affiche, pas la barre du bas.
+- Vérifié : tsc, eslint, 113 fichiers de tests (1 687 + 1 échec attendu), `next build` OK, captures iPad avec données simulées. Pas testé avec de vraies données.
+- Constat : la séance du jour et le widget « Ce soir » listent les mêmes tâches (doublon à trancher).
+- Reste (non fait) : sous-onglets Travail et Cours (P3), page Progrès (P4), chrono unifié /timer → /session (P5), accès au Point depuis l'accueil (P6), libellés et composants morts (P7).
+- NON fusionné : attendre le « fusionne ».
+
+### 2026-12-19 (suite) — Virage : TaekdHub = base d'exos de Claude ; connecteur `get_exos` amélioré
+- L'élève n'ouvre jamais l'interface (« encombrement inutile ») : TaekdHub sert de base de données à Claude (oraux, annales) via le connecteur. Priorité au connecteur, plus à l'UI. Les étapes P3 à P7 du rangement d'interface ne sont plus prioritaires.
+- Frictions constatées en appelant le vrai connecteur : recherche « centrale » qui renvoyait des entrées sans Centrale visible, aucun filtre, vue d'ensemble listant 80 chapitres à 0, « à revoir (72) » tronqué, pas de pagination, annales « parties non précisées ».
+- `f243878` : nouveaux paramètres de `get_exos` : `filiere`, `annee_min`, `source` (annale/beos/manuel/autre), `statut` (pas_fait/a_revoir/rate/tout), `limite` (25, max 100), `page`, `tous_chapitres`, `exo` (fiche d'une entrée). Cause des faux positifs : la recherche lisait le champ `concours` non affiché ; la ligne l'affiche désormais. Recherche par début de mot. Plan Wikiprepa lu en direct (`readWikiPlan`, slug vérifié, cache 1 jour, 10 s) ; ▶ sur les parties dont la description cite le chapitre ; rien d'inventé quand la page n'a pas de plan (ex. CCINP 2022).
+- Changements de comportement par défaut : liste d'un chapitre en pages de 25 (tentées d'abord) au lieu de 25 jamais faites par source ; test `lib/beos-catalogue.test.ts` adapté en conséquence.
+- Vérifié : tsc, eslint, 114 fichiers de tests (1 702 + 1 échec attendu), `next build`, essai local de bout en bout avec un faux Supabase. NON vérifié en production (pas déployé).
+- Non fait : réécrire en base le `detail` « parties non précisées » des annales (écriture de données réelles, accord requis).
+- NON fusionné : attendre le « fusionne ».

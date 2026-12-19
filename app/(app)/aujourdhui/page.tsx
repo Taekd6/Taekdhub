@@ -1,7 +1,6 @@
-import { SeanceDuJour } from "@/components/seance/seance-du-jour";
+import { redirect } from "next/navigation";
 
-export const metadata = { title: "Séance du jour — TaekdHub" };
-
+/** L'ancienne « Séance du jour » vit désormais dans l'accueil (components/dashboard-overview.tsx). */
 export default function AujourdhuiPage() {
-  return <SeanceDuJour />;
+  redirect("/dashboard");
 }
