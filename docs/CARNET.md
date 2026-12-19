@@ -828,3 +828,4 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - Vérifié : tsc, eslint, 114 fichiers de tests (1 702 + 1 échec attendu), `next build`, essai local de bout en bout avec un faux Supabase. NON vérifié en production (pas déployé).
 - Non fait : réécrire en base le `detail` « parties non précisées » des annales (écriture de données réelles, accord requis).
 - NON fusionné : attendre le « fusionne ».
+- MAJ : PR #39 FUSIONNÉE dans `main` (`5e85cef`) sur le « fusionne » de l'élève ; déploiement Vercel réussi (deux projets). Connecteur vérifié en production : filtres `filiere`/`statut`, pagination et fiche `exo=` (plan Centrale 2024, partie III marquée) répondent. `limite` envoyé en chaîne par le client est refusé (nombre attendu) : à assouplir (`z.coerce`) si ça se reproduit.
