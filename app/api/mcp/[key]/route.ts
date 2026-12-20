@@ -132,6 +132,8 @@ async function readWikiPlan(slug: string): Promise<WikiPlan | { error: string }>
   }
 }
 
+// Les clients MCP envoient parfois nombres et booléens en chaînes ("25", "true") : on les accepte.
+const BOOL = () => z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean());
 const CHAPTER_FIELD = z.string().min(1).max(120).describe("le chapitre du programme : son titre (« Réduction des endomorphismes », « Réduction », « Séries entières ») ou son identifiant (m2-reduction)");
 const SUBJECT_HINT = z.string().max(40).optional().describe("maths / physique / chimie — seulement pour départager deux chapitres de même nom");
 
@@ -153,7 +155,7 @@ const ECHEANCE_FIELDS = {
     .optional()
     .describe("chapitres au programme, avec le titre que l'élève leur donne dans TaekdHub (get_today → point_faible_principal / chapitres_qui_s_effacent). Les titres reconnus deviennent le programme de l'épreuve ; les autres sont gardés dans la note."),
   note: z.string().max(300).optional().describe("précision libre : salle, calculatrice, consignes"),
-  minutes: z.number().int().min(5).max(1200).optional().describe("temps de PRÉPARATION que l'élève veut y consacrer, en minutes (le planificateur le réserve). 60 par défaut : demande-lui plutôt que de deviner."),
+  minutes: z.coerce.number().int().min(5).max(1200).optional().describe("temps de PRÉPARATION que l'élève veut y consacrer, en minutes (le planificateur le réserve). 60 par défaut : demande-lui plutôt que de deviner."),
 };
 
 const LOCK_RULE =
@@ -186,13 +188,13 @@ const mcp = createMcpHandler((server) => {
         source: z.string().optional().describe("ex : Mines-Ponts 2023 MP1, partie II"),
         niveau: z.string().optional().describe("CCINP / Mines / Centrale / X-ENS"),
         resultat: z.enum(["réussi", "partiel", "échec"]),
-        indices: z.number().int().min(0).max(3).optional(),
+        indices: z.coerce.number().int().min(0).max(3).optional(),
         aide: z
           .enum(["sans", "indices", "correction"])
           .optional()
           .describe("aide réellement utilisée pendant l'essai : sans, indices, ou correction (la correction a été montrée avant la fin). Seule une réussite « sans » prouve la maîtrise."),
-        temps_min: z.number().int().optional().describe("temps réellement passé, en minutes"),
-        temps_prevu: z.number().int().optional().describe("temps que l'élève pensait mettre, annoncé AVANT de commencer"),
+        temps_min: z.coerce.number().int().optional().describe("temps réellement passé, en minutes"),
+        temps_prevu: z.coerce.number().int().optional().describe("temps que l'élève pensait mettre, annoncé AVANT de commencer"),
         erreurs: z.array(z.string()).optional().describe("types d'erreurs relevés à la correction"),
         commentaire: z.string().optional(),
       }),
@@ -290,7 +292,7 @@ const mcp = createMcpHandler((server) => {
       title: "Lire un chapitre (cours retapé, méthodes, erreurs)",
       description:
         "Ce que TaekdHub garde d'un chapitre : le COURS de l'élève (retapé depuis le PDF de son professeur), ses méthodes et les erreurs qu'il y a faites. À APPELER AVANT de proposer un exercice ou une colle sur ce chapitre : vérifie que la notion visée figure bien dans son cours et tiens compte de ses erreurs. Si aucun cours n'est rangé, dis-le et demande à l'élève ; ne suppose pas ce qu'il a vu.",
-      inputSchema: z.object({ chapitre: CHAPTER_FIELD, matiere: SUBJECT_HINT, avec_cours: z.boolean().optional().describe("true par défaut ; false pour ne lire que méthodes et erreurs") }),
+      inputSchema: z.object({ chapitre: CHAPTER_FIELD, matiere: SUBJECT_HINT, avec_cours: BOOL().optional().describe("true par défaut ; false pour ne lire que méthodes et erreurs") }),
     },
     async ({ chapitre, matiere, avec_cours }) => {
       const user_id = await ownerId();
@@ -420,15 +422,15 @@ const mcp = createMcpHandler((server) => {
         matiere: SUBJECT_HINT,
         recherche: z.string().max(120).optional().describe("avec un chapitre : tous les mots doivent figurer (début de mot, sans accents) dans le titre, le détail, le concours, l'année ou l'identifiant — « centrale 2024 », « nilpotent »"),
         filiere: z.string().max(40).optional().describe("avec un chapitre : « MP », « MP/MPI », « PSI »… — garde les entrées dont le titre porte une de ces filières (« MP » garde aussi « MP/MPI ») ; sans filière lisible, l'entrée est écartée"),
-        annee_min: z.number().int().min(1990).max(2100).optional().describe("avec un chapitre : année ≥ annee_min (sans année connue, écartée)"),
+        annee_min: z.coerce.number().int().min(1990).max(2100).optional().describe("avec un chapitre : année ≥ annee_min (sans année connue, écartée)"),
         source: z
           .preprocess((value) => (typeof value === "string" ? value.trim().toLowerCase().replace(/s$/, "") : value), z.enum(["annale", "beos", "manuel", "autre"]))
           .optional()
           .describe("avec un chapitre : annale (écrits Wikiprepa), beos (oraux), manuel, autre (exos de profs : Garcin, Quercia, Rouget)"),
         statut: z.enum(["pas_fait", "a_revoir", "rate", "tout"]).optional().describe("avec un chapitre : pas_fait (jamais tentée), a_revoir (une case due aujourd'hui), rate (une case dont le dernier essai est raté), tout (défaut)"),
-        limite: z.number().int().min(1).max(PAGE_SIZE_MAX).optional().describe(`entrées par page (défaut ${PAGE_SIZE_DEFAULT}, max ${PAGE_SIZE_MAX}) : liste du chapitre, ou liste « à revoir » sans chapitre`),
-        page: z.number().int().min(1).max(1000).optional().describe("numéro de page (défaut 1)"),
-        tous_chapitres: z.boolean().optional().describe("sans chapitre : lister aussi les chapitres sans aucune case faite"),
+        limite: z.coerce.number().int().min(1).max(PAGE_SIZE_MAX).optional().describe(`entrées par page (défaut ${PAGE_SIZE_DEFAULT}, max ${PAGE_SIZE_MAX}) : liste du chapitre, ou liste « à revoir » sans chapitre`),
+        page: z.coerce.number().int().min(1).max(1000).optional().describe("numéro de page (défaut 1)"),
+        tous_chapitres: BOOL().optional().describe("sans chapitre : lister aussi les chapitres sans aucune case faite"),
         exo: z.string().min(1).max(160).optional().describe("avec un chapitre : identifiant ou titre d'une entrée → sa fiche (et le plan Wikiprepa pour une annale)"),
       }),
     },
@@ -475,9 +477,9 @@ const mcp = createMcpHandler((server) => {
               detail: z.string().max(200).optional().describe("ce que l'exo travaille, ou « Corrigé p. 158 »"),
               url: z.string().max(600).optional().describe("lien http(s) vers l'énoncé ou le corrigé"),
               url_corrige: z.string().max(600).optional(),
-              questions: z.union([z.array(z.string().min(1).max(12)).max(40), z.number().int().min(0).max(40)]).optional().describe("libellés des questions ([\"1\",\"2\"] ou [\"a\",\"b\"]) ou leur nombre ; absent = une seule case"),
+              questions: z.union([z.array(z.string().min(1).max(12)).max(40), z.coerce.number().int().min(0).max(40)]).optional().describe("libellés des questions ([\"1\",\"2\"] ou [\"a\",\"b\"]) ou leur nombre ; absent = une seule case"),
               concours: z.string().max(60).optional(),
-              annee: z.number().int().min(1990).max(2100).optional(),
+              annee: z.coerce.number().int().min(1990).max(2100).optional(),
               niveau: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional().describe("difficulté indicative, 1 à 3"),
               page: z.string().max(30).optional().describe("« p. 142 »"),
             })
@@ -561,7 +563,7 @@ const mcp = createMcpHandler((server) => {
       inputSchema: z.object({
         matiere: z.string().optional(),
         chapitre: z.string().optional(),
-        limit: z.number().int().min(1).max(500).optional(),
+        limit: z.coerce.number().int().min(1).max(500).optional(),
       }),
     },
     async ({ matiere, chapitre, limit }) => {
@@ -654,7 +656,7 @@ const mcp = createMcpHandler((server) => {
       title: "Lister les échéances à venir",
       description:
         "Les échéances encore à faire, d'aujourd'hui à `jours` jours (toutes si absent), la plus proche d'abord, avec leur `id` (pour update_echeance / delete_echeance), leurs chapitres et leur note. Appelle-la après add_echeance pour vérifier, et avant d'en ajouter pour éviter les doublons de titre approchant.",
-      inputSchema: z.object({ jours: z.number().int().min(0).max(366).optional() }),
+      inputSchema: z.object({ jours: z.coerce.number().int().min(0).max(366).optional() }),
     },
     async ({ jours }) => {
       const user_id = await ownerId();
