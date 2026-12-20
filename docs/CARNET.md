@@ -830,3 +830,4 @@ Branche `claude/mission-30-exos`, partie de `main` `e4eccd9`. FUSIONNÉE dans `m
 - NON fusionné : attendre le « fusionne ».
 - MAJ : PR #39 FUSIONNÉE dans `main` (`5e85cef`) sur le « fusionne » de l'élève ; déploiement Vercel réussi (deux projets). Connecteur vérifié en production : filtres `filiere`/`statut`, pagination et fiche `exo=` (plan Centrale 2024, partie III marquée) répondent. `limite` envoyé en chaîne par le client est refusé (nombre attendu) : à assouplir (`z.coerce`) si ça se reproduit.
 - `9479384` : paramètres numériques et booléens de tous les outils du connecteur acceptés en chaînes ("25", "true") ; `get_exos` : `limite` jusqu'à 2000 (« ne plus être limité »). tsc, eslint, 114 fichiers de tests OK. NON fusionné.
+- MAJ : PR #40 FUSIONNÉE (`a468e74`), déployée ; vérifié en production : `limite: 3` accepté (3 entrées sur 60, page 1/20).
